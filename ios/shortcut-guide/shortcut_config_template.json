@@ -1,0 +1,37 @@
+{
+  "shortcut_name": "DLD QuickDrop",
+  "share_sheet_enabled": true,
+  "accepted_input_types": ["Images", "Media", "Files"],
+  "primary_multipart_mode": {
+    "method": "POST",
+    "url_template": "http://dld-quickdrop.local:8765/api/v1/upload",
+    "fallback_url_template": "http://<WINDOWS_LAN_IP>:8765/api/v1/upload",
+    "headers": {
+      "Authorization": "Bearer <DEVICE_TOKEN>"
+    },
+    "request_body_type": "Form",
+    "form_fields": {
+      "file": "<Repeat Item (Type: File)>",
+      "source": "shortcut"
+    }
+  },
+  "one_tap_receive_mode": {
+    "method": "POST",
+    "url_template": "http://dld-quickdrop.local:8765/api/v1/outbound/shortcut/pull",
+    "fallback_url_template": "http://<WINDOWS_LAN_IP>:8765/api/v1/outbound/shortcut/pull",
+    "headers": {
+      "Authorization": "Bearer <DEVICE_TOKEN>"
+    }
+  },
+  "large_video_raw_stream_mode": {
+    "method": "POST",
+    "url_template": "http://dld-quickdrop.local:8765/api/v1/upload/raw",
+    "headers": {
+      "Authorization": "Bearer <DEVICE_TOKEN>",
+      "X-Filename": "<Repeat Item Name + Extension>",
+      "X-Source": "shortcut"
+    },
+    "request_body_type": "File",
+    "body": "<Repeat Item>"
+  }
+}
