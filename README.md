@@ -32,6 +32,7 @@ Optional environment overrides can be copied from [`.env.example`](.env.example)
 
 ## Documentation
 
+- [Hướng dẫn sử dụng chi tiết (Tiếng Việt)](HUONG_DAN_SU_DUNG.md)
 - [Installation Guide](INSTALLATION.md)
 - [iOS Shortcut & Two-Way Setup](IOS_SHORTCUT_SETUP.md)
 - [User Guide](docs/USER_GUIDE.md)
