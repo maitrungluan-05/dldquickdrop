@@ -1,4 +1,4 @@
-const CACHE_NAME = "dld-quickdrop-shell-v12";
+const CACHE_NAME = "dld-quickdrop-shell-v13";
 const SHELL_ASSETS = [
   "/",
   "/setup",

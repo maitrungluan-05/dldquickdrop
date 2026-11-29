@@ -1,4 +1,4 @@
-"""Dashboard view: Receiver status, quick Photos folder picker, QR Pairing, KPIs, and Recent Transfers."""
+"""Classic Windows Desktop Dashboard: Server status, quick Photos/quality bar, QR Pairing, KPIs, and Recent Grid."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -32,7 +33,7 @@ from desktop.ui.formatters import format_bytes, format_timestamp
 
 
 class DashboardView(QWidget):
-    """Main status, quick folder picker, and QR pairing dashboard."""
+    """Main status, quick folder picker, and one-time QR pairing dashboard."""
 
     toggle_server_requested = Signal()
     folder_changed = Signal()
@@ -43,6 +44,7 @@ class DashboardView(QWidget):
         self.container = container
         self._current_expires_at: datetime | None = None
         self._current_code: str = ""
+        self._qr_used: bool = False
         self._code_visible: bool = False
         self._setup_url: str = ""
         self._server_running: bool = False
@@ -55,27 +57,29 @@ class DashboardView(QWidget):
         scroll.setWidgetResizable(True)
         body = QWidget()
         root = QVBoxLayout(body)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
 
-        # Status Card
-        status_card = QFrame()
-        status_card.setProperty("class", "card")
-        status_layout = QHBoxLayout(status_card)
-        status_layout.setContentsMargins(14, 12, 14, 12)
+        # Server Connection GroupBox
+        self.server_group = QGroupBox()
+        status_layout = QHBoxLayout(self.server_group)
+        status_layout.setContentsMargins(8, 8, 8, 6)
+        status_layout.setSpacing(8)
 
         left_status = QVBoxLayout()
+        left_status.setSpacing(3)
         title_row = QHBoxLayout()
+        title_row.setSpacing(8)
         self.status_pill = QLabel("Receiver Offline")
         self.status_pill.setProperty("class", "pillOffline")
         self.endpoint_label = QLabel("—")
-        self.endpoint_label.setStyleSheet("font-size: 14px; font-weight: 700; background: transparent;")
+        self.endpoint_label.setStyleSheet("font-size: 12px; font-weight: 700; color: #111111; background: transparent;")
         self.endpoint_label.setWordWrap(True)
         title_row.addWidget(self.status_pill)
         title_row.addWidget(self.endpoint_label, 1)
 
         self.error_label = QLabel("")
-        self.error_label.setStyleSheet("color: #FCA5A5; background: transparent;")
+        self.error_label.setStyleSheet("color: #B91C1C; font-weight: 600; background: transparent;")
         self.error_label.setWordWrap(True)
         self.error_label.hide()
 
@@ -91,93 +95,81 @@ class DashboardView(QWidget):
         status_layout.addLayout(left_status, 1)
         status_layout.addWidget(self.copy_ip_btn)
         status_layout.addWidget(self.toggle_btn)
-        root.addWidget(status_card)
+        root.addWidget(self.server_group)
 
-        # Quick Photos Save Folder Card
-        folder_card = QFrame()
-        folder_card.setProperty("class", "card")
-        folder_layout = QHBoxLayout(folder_card)
-        folder_layout.setContentsMargins(14, 10, 14, 10)
-        folder_layout.setSpacing(10)
+        # Compact Photos Folder & Default Quality GroupBox
+        self.quick_group = QGroupBox()
+        quick_lay = QVBoxLayout(self.quick_group)
+        quick_lay.setContentsMargins(8, 8, 8, 6)
+        quick_lay.setSpacing(6)
 
-        folder_info = QVBoxLayout()
-        folder_info.setSpacing(2)
+        folder_layout = QHBoxLayout()
+        folder_layout.setSpacing(8)
         self.folder_title = QLabel()
-        self.folder_title.setStyleSheet("font-weight: 700; background: transparent;")
+        self.folder_title.setStyleSheet("font-weight: 700; color: #111111; background: transparent;")
         self.photos_folder_label = QLabel("")
         self.photos_folder_label.setProperty("class", "muted")
         self.photos_folder_label.setWordWrap(True)
-        folder_info.addWidget(self.folder_title)
-        folder_info.addWidget(self.photos_folder_label)
-
         self.choose_photos_btn = QPushButton()
-        self.choose_photos_btn.setProperty("class", "primaryBtn")
         self.choose_photos_btn.clicked.connect(self._choose_photos_folder)
         self.open_photos_btn = QPushButton()
         self.open_photos_btn.clicked.connect(self._open_photos_folder)
 
-        folder_layout.addLayout(folder_info, 1)
+        folder_layout.addWidget(self.folder_title)
+        folder_layout.addWidget(self.photos_folder_label, 1)
         folder_layout.addWidget(self.choose_photos_btn)
         folder_layout.addWidget(self.open_photos_btn)
-        root.addWidget(folder_card)
+        quick_lay.addLayout(folder_layout)
 
-        # Quick Default Quality Mode Card
-        quality_card = QFrame()
-        quality_card.setProperty("class", "card")
-        quality_lay = QHBoxLayout(quality_card)
-        quality_lay.setContentsMargins(14, 10, 14, 10)
-        quality_lay.setSpacing(10)
-
-        q_info = QVBoxLayout()
-        q_info.setSpacing(2)
+        quality_lay = QHBoxLayout()
+        quality_lay.setSpacing(8)
         self.q_title = QLabel()
-        self.q_title.setStyleSheet("font-weight: 700; background: transparent;")
+        self.q_title.setStyleSheet("font-weight: 700; color: #111111; background: transparent;")
         self.q_sub = QLabel()
         self.q_sub.setProperty("class", "muted")
-        q_info.addWidget(self.q_title)
-        q_info.addWidget(self.q_sub)
-
         self.quality_combo = QComboBox()
         self.quality_combo.addItem("", "original")
         self.quality_combo.addItem("", "optimized")
         self.quality_combo.currentIndexChanged.connect(self._on_quality_combo_changed)
 
-        quality_lay.addLayout(q_info, 1)
+        quality_lay.addWidget(self.q_title)
+        quality_lay.addWidget(self.q_sub, 1)
         quality_lay.addWidget(self.quality_combo)
-        root.addWidget(quality_card)
+        quick_lay.addLayout(quality_lay)
+        root.addWidget(self.quick_group)
 
-        # KPI Cards
-        kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
+        # KPI Strip GroupBox
+        self.kpi_group = QGroupBox()
+        kpi_row = QHBoxLayout(self.kpi_group)
+        kpi_row.setContentsMargins(8, 8, 8, 6)
+        kpi_row.setSpacing(8)
         self.kpi_devices_lbl, self.kpi_devices_val = self._make_kpi_card(kpi_row, "")
         self.kpi_today_lbl, self.kpi_today_val = self._make_kpi_card(kpi_row, "")
         self.kpi_storage_lbl, self.kpi_storage_val = self._make_kpi_card(kpi_row, "")
-        root.addLayout(kpi_row)
+        root.addWidget(self.kpi_group)
 
-        # Middle split: QR Pairing + Recent Transfers
+        # Middle split: One-Time QR Pairing + Recent Transfers DataGrid
         mid_row = QHBoxLayout()
-        mid_row.setSpacing(12)
+        mid_row.setSpacing(8)
 
-        # Pairing Card (compact width so it fits nicely on scaled laptops)
-        qr_card = QFrame()
-        qr_card.setProperty("class", "card")
-        qr_card.setMinimumWidth(260)
-        qr_card.setMaximumWidth(295)
-        qr_layout = QVBoxLayout(qr_card)
-        qr_layout.setContentsMargins(14, 14, 14, 14)
-        qr_layout.setSpacing(8)
+        # Pairing GroupBox
+        self.qr_group = QGroupBox()
+        self.qr_group.setMinimumWidth(250)
+        self.qr_group.setMaximumWidth(285)
+        qr_layout = QVBoxLayout(self.qr_group)
+        qr_layout.setContentsMargins(8, 8, 8, 8)
+        qr_layout.setSpacing(6)
 
-        self.qr_title = QLabel()
-        self.qr_title.setProperty("class", "cardTitle")
         self.qr_sub = QLabel()
         self.qr_sub.setProperty("class", "muted")
         self.qr_sub.setWordWrap(True)
 
         self.qr_image_label = QLabel()
         self.qr_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr_image_label.setFixedSize(196, 196)
+        self.qr_image_label.setFixedSize(192, 192)
+        self.qr_image_label.setWordWrap(True)
         self.qr_image_label.setStyleSheet(
-            "background-color: #F8FAFC; border-radius: 10px; padding: 6px;"
+            "background-color: #FFFFFF; border: 1px solid #828790; border-radius: 0px; padding: 4px; color: #555555;"
         )
 
         self.qr_countdown_label = QLabel()
@@ -185,6 +177,7 @@ class DashboardView(QWidget):
         self.qr_countdown_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         code_row = QHBoxLayout()
+        code_row.setSpacing(4)
         self.code_label = QLabel()
         self.code_label.setProperty("class", "muted")
         self.reveal_code_btn = QPushButton()
@@ -203,7 +196,6 @@ class DashboardView(QWidget):
         self.push_tip.setProperty("class", "muted")
         self.push_tip.setWordWrap(True)
 
-        qr_layout.addWidget(self.qr_title)
         qr_layout.addWidget(self.qr_sub)
         qr_layout.addWidget(self.qr_image_label, 0, Qt.AlignmentFlag.AlignCenter)
         qr_layout.addWidget(self.qr_countdown_label)
@@ -212,32 +204,30 @@ class DashboardView(QWidget):
         qr_layout.addWidget(self.push_tip)
         qr_layout.addStretch()
 
-        # Recent Transfers Card
-        recent_card = QFrame()
-        recent_card.setProperty("class", "card")
-        recent_layout = QVBoxLayout(recent_card)
-        recent_layout.setContentsMargins(14, 14, 14, 14)
-        recent_layout.setSpacing(8)
-
-        self.recent_title = QLabel()
-        self.recent_title.setProperty("class", "cardTitle")
-        recent_layout.addWidget(self.recent_title)
+        # Recent Transfers GroupBox + DataGrid
+        self.recent_group = QGroupBox()
+        recent_layout = QVBoxLayout(self.recent_group)
+        recent_layout.setContentsMargins(8, 8, 8, 8)
+        recent_layout.setSpacing(6)
 
         self.recent_table = QTableWidget(0, 5)
         self.recent_table.setHorizontalHeaderLabels(["File", "Category", "Size", "Device", "Time"])
         self.recent_table.verticalHeader().setVisible(False)
+        self.recent_table.verticalHeader().setDefaultSectionSize(25)
+        self.recent_table.setShowGrid(True)
+        self.recent_table.setSortingEnabled(True)
         self.recent_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.recent_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.recent_table.setAlternatingRowColors(True)
-        self.recent_table.setMinimumHeight(220)
+        self.recent_table.setMinimumHeight(200)
         header = self.recent_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in (1, 2, 3, 4):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         recent_layout.addWidget(self.recent_table, 1)
 
-        mid_row.addWidget(qr_card)
-        mid_row.addWidget(recent_card, 1)
+        mid_row.addWidget(self.qr_group)
+        mid_row.addWidget(self.recent_group, 1)
         root.addLayout(mid_row, 1)
 
         scroll.setWidget(body)
@@ -256,11 +246,17 @@ class DashboardView(QWidget):
 
     def retranslate_ui(self, lang: str) -> None:
         code = normalize_language(lang)
+        self.server_group.setTitle(tr(code, "dash.group.server"))
+        self.quick_group.setTitle(tr(code, "dash.group.storage"))
+        self.kpi_group.setTitle(tr(code, "dash.group.stats"))
+        self.qr_group.setTitle(tr(code, "dash.group.qr"))
+        self.recent_group.setTitle(tr(code, "dash.group.recent"))
+
         self.copy_ip_btn.setText(tr(code, "dash.status.copy_url"))
-        self.folder_title.setText(tr(code, "dash.folder.title"))
+        self.folder_title.setText(tr(code, "dash.folder.title") + ":")
         self.choose_photos_btn.setText(tr(code, "dash.folder.choose_btn"))
         self.open_photos_btn.setText(tr(code, "dash.folder.open_btn"))
-        self.q_title.setText(tr(code, "dash.quality.title"))
+        self.q_title.setText(tr(code, "dash.quality.title") + ":")
         self.q_sub.setText(tr(code, "dash.quality.sub"))
 
         self.quality_combo.blockSignals(True)
@@ -272,7 +268,6 @@ class DashboardView(QWidget):
         self.kpi_today_lbl.setText(tr(code, "dash.kpi.today"))
         self.kpi_storage_lbl.setText(tr(code, "dash.kpi.storage"))
 
-        self.qr_title.setText(tr(code, "dash.qr.title"))
         self.qr_sub.setText(tr(code, "dash.qr.sub"))
         self.reveal_code_btn.setText(
             tr(code, "common.hide" if self._code_visible else "common.show")
@@ -281,7 +276,6 @@ class DashboardView(QWidget):
         self.new_qr_btn.setText(tr(code, "dash.qr.btn_new"))
         self.push_tip.setText(tr(code, "dash.qr.push_tip"))
 
-        self.recent_title.setText(tr(code, "dash.recent.title"))
         self.recent_table.setHorizontalHeaderLabels(
             [
                 tr(code, "dash.recent.col.file"),
@@ -300,13 +294,14 @@ class DashboardView(QWidget):
     def _make_kpi_card(self, parent_layout: QHBoxLayout, label_text: str) -> tuple[QLabel, QLabel]:
         card = QFrame()
         card.setProperty("class", "card")
-        lay = QVBoxLayout(card)
-        lay.setContentsMargins(14, 12, 14, 12)
+        lay = QHBoxLayout(card)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(8)
         lbl = QLabel(label_text)
         lbl.setProperty("class", "muted")
         val = QLabel("0")
         val.setProperty("class", "kpiValue")
-        lay.addWidget(lbl)
+        lay.addWidget(lbl, 1)
         lay.addWidget(val)
         parent_layout.addWidget(card)
         return lbl, val
@@ -389,10 +384,23 @@ class DashboardView(QWidget):
             self._apply_qr_session(active)
 
     def generate_new_qr(self) -> None:
+        self._qr_used = False
         session = self.container.pairing_service.create_session()
         self._apply_qr_session(session)
 
+    def mark_qr_used(self) -> None:
+        """Immediately invalidate displayed 1-time QR on Windows after successful pairing."""
+        self._qr_used = True
+        self._setup_url = ""
+        self._current_code = ""
+        self._current_expires_at = None
+        self.qr_image_label.setPixmap(QPixmap())
+        self.qr_image_label.setText(tr(self._lang(), "dash.qr.used"))
+        self._render_code_label()
+        self._update_countdown()
+
     def _apply_qr_session(self, session: dict) -> None:
+        self._qr_used = False
         setup_url = session.get("setup_url") or ""
         self._setup_url = setup_url
         self._current_code = session.get("code") or ""
@@ -410,10 +418,11 @@ class DashboardView(QWidget):
         png_bytes = self.container.pairing_service.render_qr_png(setup_url)
         pix = QPixmap()
         pix.loadFromData(png_bytes, "PNG")
+        self.qr_image_label.setText("")
         self.qr_image_label.setPixmap(
             pix.scaled(
-                184,
-                184,
+                182,
+                182,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
@@ -446,6 +455,10 @@ class DashboardView(QWidget):
 
     def _update_countdown(self) -> None:
         lang = self._lang()
+        if self._qr_used:
+            self.qr_countdown_label.setText(tr(lang, "dash.qr.used"))
+            self.qr_image_label.setText(tr(lang, "dash.qr.used"))
+            return
         if self._current_expires_at is None:
             self.qr_countdown_label.setText(tr(lang, "dash.qr.none"))
             return
@@ -466,11 +479,13 @@ class DashboardView(QWidget):
         self.quality_combo.blockSignals(False)
 
         stats = self.container.repo.get_dashboard_stats()
-        self.kpi_devices_val.setText(str(stats["connected_devices"]))
+        max_dev = 1 if self.container.config.cafe_mode else self.container.config.max_paired_devices
+        self.kpi_devices_val.setText(f"{stats['connected_devices']} / {max_dev}")
         self.kpi_today_val.setText(str(stats["files_today"]))
         self.kpi_storage_val.setText(format_bytes(stats["total_bytes"]))
 
-        items, _ = self.container.repo.query_files(limit=8, offset=0)
+        items, _ = self.container.repo.query_files(limit=10, offset=0)
+        self.recent_table.setSortingEnabled(False)
         self.recent_table.setRowCount(len(items))
         for row_idx, item in enumerate(items):
             dir_prefix = "[PC→iOS] " if item.get("direction") == "pc_to_iphone" else ""
@@ -486,3 +501,4 @@ class DashboardView(QWidget):
             self.recent_table.setItem(row_idx, 2, QTableWidgetItem(size_txt))
             self.recent_table.setItem(row_idx, 3, QTableWidgetItem(item.get("device_name") or "—"))
             self.recent_table.setItem(row_idx, 4, QTableWidgetItem(format_timestamp(item["received_at"])))
+        self.recent_table.setSortingEnabled(True)

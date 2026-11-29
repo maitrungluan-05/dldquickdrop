@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import Any
+import threading
+import uuid
+from typing import Any, Callable
 
 import qrcode
 
@@ -13,6 +15,7 @@ from app.core.events import EventBus
 from app.core.mdns import MDNSBroadcaster
 from app.core.network import resolve_advertised_ip
 from app.database.repositories import QuickDropRepository
+from app.security.fingerprint import compute_device_fingerprint, sanitize_client_id
 from app.security.tokens import generate_device_token, generate_pairing_code, hash_token
 from app.security.transport import TransportConfig, TransportMode
 from app.services.push_notifier import extract_ntfy_topic_name
@@ -46,6 +49,32 @@ class PairingService:
         self.mdns = mdns
         self._active_code: str | None = None
         self._active_session_id: str | None = None
+        self._approval_lock = threading.Lock()
+        self._approval_handler: Callable[[dict[str, Any]], None] | None = None
+        self._pending_approvals: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
+        self.approval_timeout_seconds: float = 45.0
+
+    def register_approval_handler(self, handler: Callable[[dict[str, Any]], None]) -> None:
+        with self._approval_lock:
+            self._approval_handler = handler
+
+    def unregister_approval_handler(self) -> None:
+        with self._approval_lock:
+            self._approval_handler = None
+            for evt, holder in self._pending_approvals.values():
+                if holder.get("approved") is None:
+                    holder["approved"] = False
+                evt.set()
+
+    def resolve_approval(self, request_id: str, approved: bool) -> bool:
+        with self._approval_lock:
+            entry = self._pending_approvals.get(request_id)
+            if not entry:
+                return False
+            evt, holder = entry
+            holder["approved"] = bool(approved)
+            evt.set()
+            return True
 
     def get_transport(self) -> TransportConfig:
         try:
@@ -163,6 +192,7 @@ class PairingService:
         device_type: str,
         user_agent: str,
         client_ip: str,
+        client_id: str = "",
     ) -> dict[str, Any]:
         cleaned_code = (code or "").strip()
         if not cleaned_code or len(cleaned_code) < 8:
@@ -170,22 +200,129 @@ class PairingService:
 
         cleaned_name = (device_name or "iPhone").strip()[:64] or "iPhone"
         cleaned_type = (device_type or "iOS").strip()[:32] or "iOS"
+        cleaned_ua = (user_agent or "")[:256]
+        clean_cid = sanitize_client_id(client_id)
+        fp = compute_device_fingerprint(
+            client_id=clean_cid,
+            user_agent=cleaned_ua,
+            device_type=cleaned_type,
+            client_ip=client_ip,
+            device_name=cleaned_name,
+        )
+
+        code_hash = hash_token(cleaned_code)
+        pre_status = self.repo.inspect_pairing_session(code_hash)
+        if pre_status == "invalid":
+            raise PairingError(
+                "PAIRING_CODE_INVALID",
+                "Pairing code is invalid. Scan a fresh QR code from DLD QuickDrop on Windows.",
+                status_code=404,
+            )
+        if pre_status == "expired":
+            raise PairingError(
+                "PAIRING_CODE_EXPIRED",
+                "Pairing code has expired. Generate a new QR code on Windows.",
+                status_code=410,
+            )
+        if pre_status == "already_claimed":
+            raise PairingError(
+                "PAIRING_CODE_USED",
+                "This pairing code has already been used. Generate a new QR code on Windows.",
+                status_code=409,
+            )
+        if pre_status == "revoked":
+            raise PairingError(
+                "PAIRING_CODE_REVOKED",
+                "This pairing session is no longer active. Generate a new QR code on Windows.",
+                status_code=410,
+            )
+
+        existing = self.repo.find_device_by_identity(clean_cid, fp)
+        is_known_active = (
+            existing is not None
+            and int(existing["is_revoked"]) == 0
+            and int(existing["is_connected"]) == 1
+            and int(existing.get("is_hidden", 0)) == 0
+        )
+        effective_max = 1 if self.config.cafe_mode else self.config.max_paired_devices
+        if (
+            not is_known_active
+            and effective_max > 0
+            and self.repo.count_active_connected_devices() >= effective_max
+        ):
+            raise PairingError(
+                "MAX_DEVICES_REACHED",
+                f"Maximum connected devices ({effective_max}) reached. Revoke an existing device on Windows first.",
+                status_code=403,
+            )
+
+        with self._approval_lock:
+            handler = self._approval_handler
+        if (
+            (self.config.require_pairing_approval or self.config.cafe_mode)
+            and handler is not None
+            and (not is_known_active or self.config.cafe_mode)
+        ):
+            req_id = uuid.uuid4().hex
+            evt = threading.Event()
+            holder: dict[str, Any] = {"approved": None}
+            with self._approval_lock:
+                self._pending_approvals[req_id] = (evt, holder)
+            try:
+                handler(
+                    {
+                        "request_id": req_id,
+                        "device_name": cleaned_name,
+                        "device_type": cleaned_type,
+                        "client_ip": client_ip,
+                        "user_agent": cleaned_ua[:200],
+                        "cafe_mode": self.config.cafe_mode,
+                        "is_known_device": existing is not None,
+                    }
+                )
+                evt.wait(timeout=self.approval_timeout_seconds)
+            finally:
+                with self._approval_lock:
+                    self._pending_approvals.pop(req_id, None)
+
+            decision = holder.get("approved")
+            if decision is None:
+                raise PairingError(
+                    "PAIRING_APPROVAL_TIMEOUT",
+                    "Pairing request timed out waiting for approval on Windows PC.",
+                    status_code=408,
+                )
+            if decision is False:
+                raise PairingError(
+                    "PAIRING_REJECTED",
+                    "Pairing request was denied on Windows PC.",
+                    status_code=403,
+                )
 
         raw_token = generate_device_token()
         token_hash = hash_token(raw_token)
         token_prefix = raw_token[:10]
-        code_hash = hash_token(cleaned_code)
 
         status, device = self.repo.claim_pairing_session_and_create_device(
             code_hash=code_hash,
             device_name=cleaned_name,
             device_type=cleaned_type,
-            user_agent=(user_agent or "")[:256],
+            user_agent=cleaned_ua,
             token_hash=token_hash,
             token_prefix=token_prefix,
             client_ip=client_ip,
+            client_id=clean_cid,
+            device_fingerprint=fp,
+            max_paired_devices=effective_max,
+            is_temporary=self.config.cafe_mode,
         )
 
+        if status == "max_devices_reached":
+            raise PairingError(
+                "MAX_DEVICES_REACHED",
+                f"Maximum connected devices ({effective_max}) reached. Revoke an existing device on Windows first.",
+                status_code=403,
+            )
         if status == "invalid":
             raise PairingError(
                 "PAIRING_CODE_INVALID",
@@ -276,3 +413,40 @@ class PairingService:
             logger.info("Revoked device %s (%s)", device["name"], device_id)
             self.events.publish("device_revoked", {"device_id": device_id, "name": device["name"]})
         return device
+
+    def deduplicate_devices(self) -> dict[str, int]:
+        result = self.repo.deduplicate_devices()
+        logger.info("Deduplicated devices: %s", result)
+        self.events.publish("devices_changed", result)
+        return result
+
+    def clear_all_devices(self) -> dict[str, int]:
+        result = self.repo.clear_all_devices()
+        logger.info("Cleared all devices: %s", result)
+        self.events.publish("devices_changed", result)
+        return result
+
+    def apply_cafe_mode(self, enabled: bool) -> dict[str, str]:
+        if enabled:
+            updates = {
+                "cafe_mode": "true",
+                "max_paired_devices": "1",
+                "pairing_ttl_seconds": "60",
+                "require_pairing_approval": "true",
+                "idle_timeout_minutes": "30",
+            }
+        else:
+            updates = {
+                "cafe_mode": "false",
+                "max_paired_devices": "2",
+                "pairing_ttl_seconds": "90",
+                "idle_timeout_minutes": "0",
+            }
+        self.config.apply_settings_dict(updates)
+        self.repo.set_settings(self.config.to_settings_dict())
+        self.revoke_all_sessions()
+        if not enabled:
+            self.repo.revoke_temporary_devices()
+            self.events.publish("devices_changed", {"reason": "cafe_mode_disabled"})
+        self.events.publish("settings_updated", {"settings": self.config.to_settings_dict()})
+        return self.config.to_settings_dict()

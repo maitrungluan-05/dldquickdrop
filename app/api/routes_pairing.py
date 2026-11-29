@@ -24,13 +24,14 @@ pair_router = APIRouter(prefix="/api/v1/pair", tags=["pairing"])
 
 
 class CreatePairingRequest(BaseModel):
-    ttl_seconds: int | None = Field(default=None, ge=60, le=1800)
+    ttl_seconds: int | None = Field(default=None, ge=30, le=1800)
 
 
 class ClaimPairingRequest(BaseModel):
     code: str = Field(..., min_length=8, max_length=256)
     device_name: str = Field(default="iPhone", max_length=64)
     device_type: str = Field(default="iOS", max_length=32)
+    client_id: str = Field(default="", max_length=128)
 
 
 @router.post("/sessions")
@@ -93,6 +94,7 @@ def claim_pairing_session(
             device_type=body.device_type,
             user_agent=user_agent,
             client_ip=client_ip,
+            client_id=body.client_id,
         )
     except PairingError as exc:
         raise HTTPException(

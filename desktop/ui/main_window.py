@@ -1,6 +1,9 @@
-"""Main PySide6 desktop window uniting navigation, tray, notifications, and live events."""
+"""Main PySide6 desktop window in Classic Windows 2003-2014 utility layout."""
 
 from __future__ import annotations
+
+import subprocess
+import sys
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QIcon
@@ -9,8 +12,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
-    QStackedWidget,
+    QStatusBar,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -30,13 +35,14 @@ from desktop.ui.transfers_view import TransfersView
 
 
 class EventBridge(QObject):
-    """Marshals background EventBus events onto the Qt main GUI thread."""
+    """Marshals background EventBus events and approval prompts onto the Qt GUI thread."""
 
     event_received = Signal(dict)
+    approval_requested = Signal(dict)
 
 
 class MainWindow(QMainWindow):
-    """DLD QuickDrop Desktop Window."""
+    """DLD QuickDrop Classic Desktop Utility Window."""
 
     def __init__(
         self,
@@ -57,27 +63,78 @@ class MainWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
-        main_layout = QHBoxLayout(central)
+        main_layout = QVBoxLayout(central)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # Sidebar
-        sidebar = QFrame()
-        sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(185)
-        sb_lay = QVBoxLayout(sidebar)
-        sb_lay.setContentsMargins(14, 18, 14, 18)
-        sb_lay.setSpacing(8)
+        # Classic Win32 / Office 2010 Command Toolbar Strip
+        toolbar = QFrame()
+        toolbar.setObjectName("ClassicToolbar")
+        toolbar.setFixedHeight(38)
+        tb_lay = QHBoxLayout(toolbar)
+        tb_lay.setContentsMargins(10, 4, 10, 4)
+        tb_lay.setSpacing(6)
+
+        icon_lbl = QLabel()
+        icon_pix = app_icon.pixmap(20, 20)
+        if not icon_pix.isNull():
+            icon_lbl.setPixmap(icon_pix)
+        icon_lbl.setStyleSheet("background: transparent;")
+        tb_lay.addWidget(icon_lbl)
 
         brand_title = QLabel("DLD QuickDrop")
-        brand_title.setStyleSheet("font-size: 17px; font-weight: 700; background: transparent;")
-        self.brand_sub = QLabel()
-        self.brand_sub.setProperty("class", "muted")
-        sb_lay.addWidget(brand_title)
-        sb_lay.addWidget(self.brand_sub)
-        sb_lay.addSpacing(14)
+        brand_title.setStyleSheet(
+            "font-size: 13px; font-weight: 700; color: #1B3B6F; background: transparent;"
+        )
+        tb_lay.addWidget(brand_title)
 
-        self._nav_buttons: list[QPushButton] = []
+        self.ver_lbl = QLabel()
+        self.ver_lbl.setStyleSheet("font-size: 11px; color: #4A5D7A; background: transparent;")
+        tb_lay.addWidget(self.ver_lbl)
+
+        sep1 = QFrame()
+        sep1.setProperty("class", "toolbarSep")
+        tb_lay.addWidget(sep1)
+
+        self.tb_server_btn = QPushButton()
+        self.tb_server_btn.setProperty("class", "primaryBtn")
+        self.tb_server_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tb_server_btn.clicked.connect(self.toggle_server)
+        tb_lay.addWidget(self.tb_server_btn)
+
+        self.tb_folder_btn = QPushButton()
+        self.tb_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tb_folder_btn.clicked.connect(self._open_received_folder)
+        tb_lay.addWidget(self.tb_folder_btn)
+
+        self.cafe_btn = QPushButton()
+        self.cafe_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cafe_btn.clicked.connect(self.toggle_cafe_mode)
+        tb_lay.addWidget(self.cafe_btn)
+
+        tb_lay.addStretch()
+
+        self.donate_btn = QPushButton()
+        self.donate_btn.setProperty("class", "donateBtn")
+        self.donate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.donate_btn.clicked.connect(self._open_donate_dialog)
+        tb_lay.addWidget(self.donate_btn)
+
+        self.lang_btn = QPushButton()
+        self.lang_btn.setProperty("class", "langBtn")
+        self.lang_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.lang_btn.clicked.connect(self.toggle_language)
+        tb_lay.addWidget(self.lang_btn)
+
+        main_layout.addWidget(toolbar)
+
+        # Horizontal Classic Tab Widget Body
+        tab_host = QWidget()
+        tab_lay = QVBoxLayout(tab_host)
+        tab_lay.setContentsMargins(6, 6, 6, 4)
+        tab_lay.setSpacing(0)
+
+        self.tabs = QTabWidget()
         self._nav_keys: list[str] = [
             "nav.dashboard",
             "nav.send",
@@ -85,7 +142,6 @@ class MainWindow(QMainWindow):
             "nav.devices",
             "nav.settings",
         ]
-        self.stack = QStackedWidget()
 
         self.dashboard_view = DashboardView(container)
         self.send_view = SendToIphoneView(container)
@@ -93,65 +149,37 @@ class MainWindow(QMainWindow):
         self.devices_view = DevicesView(container)
         self.settings_view = SettingsView(container)
 
-        pages = [
+        for widget in (
             self.dashboard_view,
             self.send_view,
             self.transfers_view,
             self.devices_view,
             self.settings_view,
-        ]
+        ):
+            self.tabs.addTab(widget, "")
 
-        for idx, widget in enumerate(pages):
-            btn = QPushButton()
-            btn.setProperty("class", "navBtn")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _checked=False, i=idx: self._switch_page(i))
-            sb_lay.addWidget(btn)
-            self._nav_buttons.append(btn)
-            self.stack.addWidget(widget)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        tab_lay.addWidget(self.tabs)
+        main_layout.addWidget(tab_host, 1)
 
-        sb_lay.addStretch()
-        self.donate_btn = QPushButton()
-        self.donate_btn.setProperty("class", "donateBtn")
-        self.donate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.donate_btn.clicked.connect(self._open_donate_dialog)
-        sb_lay.addWidget(self.donate_btn)
+        # Classic Sunken Multi-Pane Status Bar
+        self.status_bar = QStatusBar()
+        self.status_bar.setSizeGripEnabled(True)
+        self.setStatusBar(self.status_bar)
 
-        self.ver_lbl = QLabel()
-        self.ver_lbl.setProperty("class", "muted")
-        sb_lay.addWidget(self.ver_lbl)
+        self.sb_server = QLabel()
+        self.sb_server.setProperty("class", "statusPane")
+        self.sb_url = QLabel()
+        self.sb_url.setProperty("class", "statusPane")
+        self.sb_devices = QLabel()
+        self.sb_devices.setProperty("class", "statusPane")
+        self.sb_security = QLabel()
+        self.sb_security.setProperty("class", "statusPane")
 
-        # Right column: top header bar (view title + language toggle) + stacked pages
-        right_panel = QWidget()
-        right_lay = QVBoxLayout(right_panel)
-        right_lay.setContentsMargins(0, 0, 0, 0)
-        right_lay.setSpacing(0)
-
-        top_header = QFrame()
-        top_header.setObjectName("TopHeader")
-        top_header.setFixedHeight(42)
-        hdr_lay = QHBoxLayout(top_header)
-        hdr_lay.setContentsMargins(18, 4, 18, 4)
-        hdr_lay.setSpacing(10)
-
-        self.header_title_label = QLabel()
-        self.header_title_label.setStyleSheet(
-            "font-size: 14px; font-weight: 700; color: #F8FAFC; background: transparent;"
-        )
-        hdr_lay.addWidget(self.header_title_label)
-        hdr_lay.addStretch()
-
-        self.lang_btn = QPushButton()
-        self.lang_btn.setProperty("class", "langBtn")
-        self.lang_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.lang_btn.clicked.connect(self.toggle_language)
-        hdr_lay.addWidget(self.lang_btn)
-
-        right_lay.addWidget(top_header)
-        right_lay.addWidget(self.stack, 1)
-
-        main_layout.addWidget(sidebar)
-        main_layout.addWidget(right_panel, 1)
+        self.status_bar.addWidget(self.sb_server, 1)
+        self.status_bar.addWidget(self.sb_url, 2)
+        self.status_bar.addPermanentWidget(self.sb_devices)
+        self.status_bar.addPermanentWidget(self.sb_security)
 
         # Tray & Notifications
         self.tray: QuickDropTray | None = None
@@ -165,7 +193,7 @@ class MainWindow(QMainWindow):
             self.tray.show()
             self.notifier = NotificationManager(self.tray, container.config, self)
 
-        # Signals & EventBus bridge
+        # Signals, EventBus bridge, & Pairing Approval Handler
         self.dashboard_view.toggle_server_requested.connect(self.toggle_server)
         self.dashboard_view.folder_changed.connect(self.settings_view.load_from_config)
         self.dashboard_view.quality_changed.connect(self._on_dashboard_quality_changed)
@@ -173,14 +201,45 @@ class MainWindow(QMainWindow):
 
         self._event_bridge = EventBridge(self)
         self._event_bridge.event_received.connect(self._handle_event)
+        self._event_bridge.approval_requested.connect(self._show_pairing_approval_dialog)
         container.events.subscribe_sync(self._on_bus_event)
+        container.pairing_service.register_approval_handler(self._on_approval_request)
 
         self.apply_language(container.config.language)
-        self._switch_page(0)
+        self.tabs.setCurrentIndex(0)
         self.sync_server_status()
+        self._refresh_status_bar()
 
     def _on_bus_event(self, event: dict) -> None:
         self._event_bridge.event_received.emit(event)
+
+    def _on_approval_request(self, payload: dict) -> None:
+        self._event_bridge.approval_requested.emit(payload)
+
+    def _show_pairing_approval_dialog(self, payload: dict) -> None:
+        request_id = payload.get("request_id", "")
+        lang = normalize_language(self.container.config.language)
+        self.show_and_focus()
+
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Question)
+        msg.setWindowTitle(tr(lang, "pair.approval.title"))
+        msg.setText(
+            tr(
+                lang,
+                "pair.approval.body",
+                name=payload.get("device_name") or "iPhone",
+                dtype=payload.get("device_type") or "iOS",
+                ip=payload.get("client_ip") or "LAN",
+            )
+        )
+        accept_btn = msg.addButton(tr(lang, "pair.approval.accept"), QMessageBox.ButtonRole.AcceptRole)
+        reject_btn = msg.addButton(tr(lang, "pair.approval.reject"), QMessageBox.ButtonRole.RejectRole)
+        msg.setDefaultButton(accept_btn)
+        msg.exec()
+
+        approved = msg.clickedButton() is accept_btn and msg.clickedButton() is not reject_btn
+        self.container.pairing_service.resolve_approval(request_id, approved=approved)
 
     def _handle_event(self, event: dict) -> None:
         etype = event.get("type", "")
@@ -214,29 +273,26 @@ class MainWindow(QMainWindow):
             self.send_view.refresh_transfers()
             self.transfers_view.refresh_history()
             self.dashboard_view.refresh()
-        elif etype in ("device_paired", "device_revoked", "device_disconnected", "device_reconnected"):
+        elif etype in (
+            "device_paired",
+            "device_revoked",
+            "device_disconnected",
+            "device_reconnected",
+            "devices_changed",
+        ):
             self.devices_view.refresh()
             self.send_view.refresh_devices()
             self.dashboard_view.refresh()
             if etype == "device_paired":
-                self.dashboard_view.ensure_qr_present()
+                self.dashboard_view.mark_qr_used()
+            self._refresh_status_bar()
         elif etype == "server_status":
             self.sync_server_status()
         elif etype == "settings_updated":
             self.settings_view.load_from_config()
             self.apply_language(self.container.config.language)
 
-    def _switch_page(self, index: int) -> None:
-        self.stack.setCurrentIndex(index)
-        for i, btn in enumerate(self._nav_buttons):
-            btn.setProperty("active", "true" if i == index else "false")
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
-        if 0 <= index < len(self._nav_keys):
-            self.header_title_label.setText(
-                tr(self.container.config.language, self._nav_keys[index])
-            )
-
+    def _on_tab_changed(self, index: int) -> None:
         if index == 0:
             self.dashboard_view.refresh()
         elif index == 1:
@@ -248,11 +304,60 @@ class MainWindow(QMainWindow):
             self.devices_view.refresh()
         elif index == 4:
             self.settings_view.refresh_storage()
+        self._refresh_status_bar()
+
+    def _open_received_folder(self) -> None:
+        target = self.container.config.received_dir
+        target.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", str(target)])
+
+    def toggle_cafe_mode(self) -> None:
+        new_state = not self.container.config.cafe_mode
+        self.container.pairing_service.apply_cafe_mode(new_state)
+        self.settings_view.load_from_config()
+        self.devices_view.refresh()
+        self.dashboard_view.generate_new_qr()
+        self.dashboard_view.refresh()
+        self._update_cafe_button()
+        self._refresh_status_bar()
+
+    def _update_cafe_button(self) -> None:
+        code = normalize_language(self.container.config.language)
+        is_cafe = self.container.config.cafe_mode
+        self.cafe_btn.setText(tr(code, "toolbar.cafe_on" if is_cafe else "toolbar.cafe_off"))
+        self.cafe_btn.setProperty("class", "cafeBtnOn" if is_cafe else "cafeBtnOff")
+        self.cafe_btn.style().unpolish(self.cafe_btn)
+        self.cafe_btn.style().polish(self.cafe_btn)
+
+    def _refresh_status_bar(self) -> None:
+        code = normalize_language(self.container.config.language)
+        running = self.server_runner.running
+        ip = resolve_advertised_ip(self.container.config.preferred_interface)
+        port = self.container.config.port
+        if running:
+            self.sb_server.setText(tr(code, "status.server_online", ip=ip, port=port))
+        else:
+            self.sb_server.setText(tr(code, "status.server_offline"))
+        base_url = self.container.pairing_service.get_base_url()
+        self.sb_url.setText(tr(code, "status.url_pane", url=base_url))
+
+        connected = self.container.repo.count_active_connected_devices()
+        max_dev = 1 if self.container.config.cafe_mode else self.container.config.max_paired_devices
+        self.sb_devices.setText(tr(code, "status.devices_ratio", connected=connected, max_dev=max_dev))
+        self.sb_security.setText(
+            tr(code, "status.mode_cafe" if self.container.config.cafe_mode else "status.mode_standard")
+        )
 
     def sync_server_status(self) -> None:
         running = self.server_runner.running
         err = self.server_runner.last_error
+        lang = normalize_language(self.container.config.language)
+        self.tb_server_btn.setText(
+            tr(lang, "toolbar.server_stop" if running else "toolbar.server_start")
+        )
         self.dashboard_view.set_server_state(running, err)
+        self._refresh_status_bar()
         if self.tray is not None:
             ip = resolve_advertised_ip(self.container.config.preferred_interface)
             self.tray.update_server_state(running, ip, self.container.config.port)
@@ -278,16 +383,12 @@ class MainWindow(QMainWindow):
     def apply_language(self, lang: str) -> None:
         code = normalize_language(lang)
         self.setWindowTitle(tr(code, "app.title"))
-        self.brand_sub.setText(tr(code, "app.brand_sub"))
         self.ver_lbl.setText(tr(code, "app.version"))
+        self.tb_folder_btn.setText(tr(code, "toolbar.open_folder"))
         self.donate_btn.setText(tr(code, "nav.donate"))
 
-        for btn, key in zip(self._nav_buttons, self._nav_keys):
-            btn.setText(tr(code, key))
-
-        cur_idx = self.stack.currentIndex()
-        if 0 <= cur_idx < len(self._nav_keys):
-            self.header_title_label.setText(tr(code, self._nav_keys[cur_idx]))
+        for idx, key in enumerate(self._nav_keys):
+            self.tabs.setTabText(idx, tr(code, key))
 
         if code == "vi":
             self.lang_btn.setText(tr(code, "lang.badge.vi"))
@@ -297,6 +398,7 @@ class MainWindow(QMainWindow):
             self.lang_btn.setToolTip(tr(code, "lang.tooltip.to_vi"))
         self.lang_btn.setProperty("langCode", code)
 
+        self._update_cafe_button()
         self.dashboard_view.retranslate_ui(code)
         self.send_view.retranslate_ui(code)
         self.transfers_view.retranslate_ui(code)
@@ -317,6 +419,7 @@ class MainWindow(QMainWindow):
         self.dashboard_view.refresh()
         self.send_view.sync_default_quality()
         self.dashboard_view.generate_new_qr()
+        self._refresh_status_bar()
 
     def _fit_and_center_on_screen(self) -> None:
         screen = self.screen() or QGuiApplication.primaryScreen()
@@ -327,8 +430,8 @@ class MainWindow(QMainWindow):
         if avail.width() < 780 or avail.height() < 540:
             self.setMinimumSize(max(480, avail.width() - 40), max(400, avail.height() - 40))
 
-        target_w = min(1080, max(self.minimumWidth(), int(avail.width() * 0.90)))
-        target_h = min(700, max(self.minimumHeight(), int(avail.height() * 0.88)))
+        target_w = min(1080, max(self.minimumWidth(), int(avail.width() * 0.88)))
+        target_h = min(700, max(self.minimumHeight(), int(avail.height() * 0.86)))
         target_w = min(target_w, max(480, avail.width() - 24))
         target_h = min(target_h, max(400, avail.height() - 24))
         self.resize(target_w, target_h)
@@ -354,6 +457,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._quitting or self.tray is None or not self.tray.isVisible():
+            self.container.pairing_service.unregister_approval_handler()
             event.accept()
             return
         event.ignore()
@@ -361,6 +465,7 @@ class MainWindow(QMainWindow):
 
     def quit_application(self) -> None:
         self._quitting = True
+        self.container.pairing_service.unregister_approval_handler()
         self.container.events.unsubscribe_sync(self._on_bus_event)
         self.server_runner.stop()
         if self.tray is not None:

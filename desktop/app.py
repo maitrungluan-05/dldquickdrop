@@ -65,7 +65,7 @@ def run_smoke_test() -> int:
     from PySide6.QtWidgets import QApplication
 
     from desktop.ui.main_window import MainWindow
-    from desktop.ui.theme import DARK_QSS
+    from desktop.ui.theme import CLASSIC_QSS
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -96,7 +96,7 @@ def run_smoke_test() -> int:
                 return 1
 
         qt_app = QApplication.instance() or QApplication(sys.argv[:1])
-        qt_app.setStyleSheet(DARK_QSS)
+        qt_app.setStyleSheet(CLASSIC_QSS)
         icon = _load_app_icon(container.config)
         win = MainWindow(container, runner, icon, enable_tray=False)
         pixmap = win.dashboard_view.qr_image_label.pixmap()
@@ -136,7 +136,7 @@ def run_gui(start_minimized_arg: bool = False, port_override: int | None = None)
     from PySide6.QtWidgets import QApplication
 
     from desktop.ui.main_window import MainWindow
-    from desktop.ui.theme import DARK_QSS
+    from desktop.ui.theme import CLASSIC_QSS
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -144,7 +144,7 @@ def run_gui(start_minimized_arg: bool = False, port_override: int | None = None)
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("DLD QuickDrop")
     qt_app.setQuitOnLastWindowClosed(False)
-    qt_app.setStyleSheet(DARK_QSS)
+    qt_app.setStyleSheet(CLASSIC_QSS)
 
     # Single-instance check: wake existing window if already running
     server_name = "DLDQuickDropSingleInstance"

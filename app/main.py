@@ -97,6 +97,23 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
                             app_container.config.port,
                             app_container.config.mdns_hostname,
                         )
+                    idle_mins = app_container.config.idle_timeout_minutes
+                    if idle_mins > 0:
+                        revoked_list = await asyncio.to_thread(
+                            app_container.repo.revoke_idle_devices,
+                            idle_mins,
+                        )
+                        for dev in revoked_list:
+                            logger.info(
+                                "Auto-revoked idle device %s (%s) after %sm",
+                                dev["name"],
+                                dev["id"],
+                                idle_mins,
+                            )
+                            app_container.events.publish(
+                                "device_revoked",
+                                {"device_id": dev["id"], "name": dev["name"], "reason": "idle_timeout"},
+                            )
             except asyncio.CancelledError:
                 return
 
@@ -120,6 +137,7 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
         finally:
             watcher_task.cancel()
             await asyncio.gather(watcher_task, return_exceptions=True)
+            await asyncio.to_thread(app_container.repo.revoke_temporary_devices)
             await asyncio.to_thread(app_container.mdns.stop)
             logger.info("DLD QuickDrop receiver shutting down")
 

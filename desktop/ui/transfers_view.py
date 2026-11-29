@@ -6,10 +6,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -36,20 +38,18 @@ class TransfersView(QWidget):
         super().__init__(parent)
         self.container = container
         self._active_rows: dict[str, tuple[QFrame, QProgressBar, QLabel]] = {}
+        self._sort_col: int | None = None
+        self._sort_desc: bool = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(14)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
 
-        # Active Transfers Card
-        self.active_card = QFrame()
-        self.active_card.setProperty("class", "card")
+        # Active Transfers GroupBox
+        self.active_card = QGroupBox()
         self.active_layout = QVBoxLayout(self.active_card)
-        self.active_layout.setContentsMargins(16, 14, 16, 14)
-        self.active_layout.setSpacing(8)
-        self.active_title = QLabel()
-        self.active_title.setProperty("class", "cardTitle")
-        self.active_layout.addWidget(self.active_title)
+        self.active_layout.setContentsMargins(8, 8, 8, 8)
+        self.active_layout.setSpacing(6)
         self.active_empty_label = QLabel()
         self.active_empty_label.setProperty("class", "muted")
         self.active_layout.addWidget(self.active_empty_label)
@@ -59,8 +59,8 @@ class TransfersView(QWidget):
         toolbar_card = QFrame()
         toolbar_card.setProperty("class", "card")
         tb = QHBoxLayout(toolbar_card)
-        tb.setContentsMargins(14, 10, 14, 10)
-        tb.setSpacing(10)
+        tb.setContentsMargins(8, 6, 8, 6)
+        tb.setSpacing(6)
 
         self.search_input = QLineEdit()
         self.search_input.textChanged.connect(self.refresh_history)
@@ -98,15 +98,19 @@ class TransfersView(QWidget):
         tb.addWidget(self.refresh_btn)
         root.addWidget(toolbar_card)
 
-        # History Table
+        # History DataGrid
         self.table = QTableWidget(0, 9)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(28)
+        self.table.setShowGrid(True)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
 
         header = self.table.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
+        header.sectionClicked.connect(self._on_header_clicked)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in range(1, 9):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
@@ -119,7 +123,7 @@ class TransfersView(QWidget):
 
     def retranslate_ui(self, lang: str) -> None:
         code = normalize_language(lang)
-        self.active_title.setText(tr(code, "xfer.active.title"))
+        self.active_card.setTitle(tr(code, "xfer.active.title"))
         self.active_empty_label.setText(tr(code, "xfer.active.empty"))
         self.search_input.setPlaceholderText(tr(code, "xfer.filter.search"))
 
@@ -170,7 +174,7 @@ class TransfersView(QWidget):
         is_outbound = "bytes_sent" in data
         if file_id not in self._active_rows:
             row = QFrame()
-            row.setStyleSheet("background: #0B1120; border: 1px solid #1F2937; border-radius: 8px;")
+            row.setStyleSheet("background: #FFFFFF; border: 1px solid #A0A0A0; border-radius: 0px;")
             lay = QVBoxLayout(row)
             lay.setContentsMargins(10, 8, 10, 8)
             lay.setSpacing(4)
@@ -218,6 +222,20 @@ class TransfersView(QWidget):
             self.active_empty_label.show()
         self.refresh_history()
 
+    def _on_header_clicked(self, col: int) -> None:
+        if col == 8:
+            return
+        if self._sort_col == col:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_col = col
+            self._sort_desc = False
+        self.table.horizontalHeader().setSortIndicator(
+            col,
+            Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder,
+        )
+        self.refresh_history()
+
     def refresh_history(self) -> None:
         lang = self._lang()
         q = self.search_input.text().strip()
@@ -228,6 +246,27 @@ class TransfersView(QWidget):
         items, _total = self.container.repo.query_files(
             q=q, category=cat, status=status, direction=direction, limit=150, offset=0
         )
+
+        if self._sort_col is not None and 0 <= self._sort_col <= 7:
+            def _key(it: dict):
+                if self._sort_col == 0:
+                    return (it.get("stored_filename") or "").lower()
+                if self._sort_col == 1:
+                    return it.get("direction") or ""
+                if self._sort_col == 2:
+                    return int(it.get("size_bytes") or 0)
+                if self._sort_col == 3:
+                    return float(it.get("transfer_speed_bps") or 0.0)
+                if self._sort_col == 4:
+                    return it.get("status") or ""
+                if self._sort_col == 5:
+                    return (it.get("device_name") or "").lower()
+                if self._sort_col == 6:
+                    return it.get("received_at") or ""
+                return it.get("category") or ""
+
+            items = sorted(items, key=_key, reverse=self._sort_desc)
+
         self.table.setRowCount(len(items))
 
         for row_idx, item in enumerate(items):

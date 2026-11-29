@@ -46,7 +46,11 @@ class AppConfig:
     server_name: str = field(default_factory=lambda: os.environ.get("COMPUTERNAME", "DLD-PC"))
     max_file_size_mb: int = 5120
     max_concurrent_uploads: int = 6
-    pairing_ttl_seconds: int = 300
+    pairing_ttl_seconds: int = 90
+    max_paired_devices: int = 2
+    require_pairing_approval: bool = True
+    idle_timeout_minutes: int = 0
+    cafe_mode: bool = False
     auto_start: bool = False
     start_minimized: bool = False
     notifications_enabled: bool = True
@@ -185,10 +189,28 @@ class AppConfig:
         if "pairing_ttl_seconds" in raw:
             try:
                 t = int(raw["pairing_ttl_seconds"])
-                if 60 <= t <= 1800:
+                if 30 <= t <= 1800:
                     self.pairing_ttl_seconds = t
             except ValueError:
                 pass
+        if "max_paired_devices" in raw:
+            try:
+                m = int(raw["max_paired_devices"])
+                if 1 <= m <= 20:
+                    self.max_paired_devices = m
+            except ValueError:
+                pass
+        if "require_pairing_approval" in raw:
+            self.require_pairing_approval = raw["require_pairing_approval"].lower() == "true"
+        if "idle_timeout_minutes" in raw:
+            try:
+                idle_m = int(raw["idle_timeout_minutes"])
+                if 0 <= idle_m <= 1440:
+                    self.idle_timeout_minutes = idle_m
+            except ValueError:
+                pass
+        if "cafe_mode" in raw:
+            self.cafe_mode = raw["cafe_mode"].lower() == "true"
         if "auto_start" in raw:
             self.auto_start = raw["auto_start"].lower() == "true"
         if "start_minimized" in raw:
@@ -243,6 +265,10 @@ class AppConfig:
             "max_file_size_mb": str(self.max_file_size_mb),
             "max_concurrent_uploads": str(self.max_concurrent_uploads),
             "pairing_ttl_seconds": str(self.pairing_ttl_seconds),
+            "max_paired_devices": str(self.max_paired_devices),
+            "require_pairing_approval": "true" if self.require_pairing_approval else "false",
+            "idle_timeout_minutes": str(self.idle_timeout_minutes),
+            "cafe_mode": "true" if self.cafe_mode else "false",
             "auto_start": "true" if self.auto_start else "false",
             "start_minimized": "true" if self.start_minimized else "false",
             "notifications_enabled": "true" if self.notifications_enabled else "false",

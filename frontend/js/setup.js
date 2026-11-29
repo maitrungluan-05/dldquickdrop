@@ -3,8 +3,27 @@
   const { t, onChange } = window.QuickDropI18n;
 
   const RECEIVE_SHORTCUT_NAME = "Nhận DLD QuickDrop";
+  const CLIENT_ID_STORAGE_KEY = "dld_quickdrop_client_id";
   const DEFAULT_SEND_URL = "https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f";
   const DEFAULT_RECEIVE_URL = "https://www.icloud.com/shortcuts/ec8bb834639446908c85e6113285720d";
+
+  function getOrCreateClientId() {
+    try {
+      let cid = localStorage.getItem(CLIENT_ID_STORAGE_KEY) || "";
+      if (cid && /^[A-Za-z0-9_-]{8,128}$/.test(cid)) {
+        return cid;
+      }
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        cid = window.crypto.randomUUID().replace(/-/g, "");
+      } else {
+        cid = `dldcid_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      }
+      localStorage.setItem(CLIENT_ID_STORAGE_KEY, cid);
+      return cid;
+    } catch (_e) {
+      return "";
+    }
+  }
 
   const alertBox = document.getElementById("alert-box");
   const claimCard = document.getElementById("claim-card");
@@ -229,6 +248,7 @@
 
     claimBtn.disabled = true;
     claimBtn.textContent = t("setup.claim.pairing");
+    showAlertKey("info", "setup.claim.waiting_approval");
     try {
       const result = await apiJson("/api/v1/pairing/claim", {
         method: "POST",
@@ -240,7 +260,8 @@
             ? "iPad"
             : /iPhone/i.test(navigator.userAgent)
             ? "iPhone"
-            : "Browser"
+            : "Browser",
+          client_id: getOrCreateClientId()
         })
       });
       saveAuth(result);

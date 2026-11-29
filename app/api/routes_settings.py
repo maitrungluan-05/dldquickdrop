@@ -32,7 +32,11 @@ class SettingsUpdate(BaseModel):
     port: int | None = Field(default=None, ge=1024, le=65535)
     max_file_size_mb: int | None = Field(default=None, ge=0, le=102400)
     max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)
-    pairing_ttl_seconds: int | None = Field(default=None, ge=60, le=1800)
+    pairing_ttl_seconds: int | None = Field(default=None, ge=30, le=1800)
+    max_paired_devices: int | None = Field(default=None, ge=1, le=20)
+    require_pairing_approval: bool | None = None
+    idle_timeout_minutes: int | None = Field(default=None, ge=0, le=1440)
+    cafe_mode: bool | None = None
     auto_start: bool | None = None
     start_minimized: bool | None = None
     notifications_enabled: bool | None = None
@@ -119,6 +123,14 @@ def update_settings(
         updates["max_concurrent_uploads"] = str(body.max_concurrent_uploads)
     if body.pairing_ttl_seconds is not None:
         updates["pairing_ttl_seconds"] = str(body.pairing_ttl_seconds)
+    if body.max_paired_devices is not None:
+        updates["max_paired_devices"] = str(body.max_paired_devices)
+    if body.require_pairing_approval is not None:
+        updates["require_pairing_approval"] = "true" if body.require_pairing_approval else "false"
+    if body.idle_timeout_minutes is not None:
+        updates["idle_timeout_minutes"] = str(body.idle_timeout_minutes)
+    if body.cafe_mode is not None:
+        updates["cafe_mode"] = "true" if body.cafe_mode else "false"
     if body.auto_start is not None:
         updates["auto_start"] = "true" if body.auto_start else "false"
     if body.start_minimized is not None:

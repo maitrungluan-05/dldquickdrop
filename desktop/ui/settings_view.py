@@ -1,4 +1,4 @@
-"""Application settings, Windows autostart registry toggle, and storage cleanup view."""
+"""Classic Windows Desktop Settings view with Public Wi-Fi / Cafe Mode security controls."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
-    QFrame,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -53,7 +53,7 @@ class _PushTestBridge(QObject):
 
 
 class SettingsView(QWidget):
-    """Settings and storage management screen."""
+    """Security, network, push alerts, and storage management screen."""
 
     settings_applied = Signal(bool)  # emits port_changed bool
 
@@ -70,20 +70,69 @@ class SettingsView(QWidget):
         scroll.setWidgetResizable(True)
         body = QWidget()
         root = QVBoxLayout(body)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(14)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
 
-        # Transfer & Network Settings Card
-        net_card = QFrame()
-        net_card.setProperty("class", "card")
-        net_lay = QVBoxLayout(net_card)
-        net_lay.setContentsMargins(16, 16, 16, 16)
-        self.net_title = QLabel()
-        self.net_title.setProperty("class", "cardTitle")
-        net_lay.addWidget(self.net_title)
+        # Public Wi-Fi & Security GroupBox
+        self.sec_group = QGroupBox()
+        sec_lay = QVBoxLayout(self.sec_group)
+        sec_lay.setContentsMargins(8, 8, 8, 8)
+        sec_lay.setSpacing(6)
+
+        self.cafe_mode_chk = QCheckBox()
+        self.cafe_mode_chk.toggled.connect(self._on_cafe_toggled)
+        sec_lay.addWidget(self.cafe_mode_chk)
+
+        self.cafe_hint_lbl = QLabel()
+        self.cafe_hint_lbl.setProperty("class", "muted")
+        self.cafe_hint_lbl.setWordWrap(True)
+        sec_lay.addWidget(self.cafe_hint_lbl)
+
+        sec_form = QFormLayout()
+        sec_form.setSpacing(6)
+        self._sec_labels: list[tuple[QLabel, str]] = []
+
+        def _add_sec_row(key: str, widget) -> None:
+            lbl = QLabel()
+            self._sec_labels.append((lbl, key))
+            sec_form.addRow(lbl, widget)
+
+        self.max_devices_spin = QSpinBox()
+        self.max_devices_spin.setRange(1, 20)
+
+        self.ttl_spin = QSpinBox()
+        self.ttl_spin.setRange(30, 1800)
+        self.ttl_spin.setSingleStep(15)
+
+        self.idle_timeout_spin = QSpinBox()
+        self.idle_timeout_spin.setRange(0, 1440)
+        self.idle_timeout_spin.setSingleStep(15)
+
+        _add_sec_row("set.sec.max_devices", self.max_devices_spin)
+        _add_sec_row("set.net.ttl", self.ttl_spin)
+        _add_sec_row("set.sec.idle_timeout", self.idle_timeout_spin)
+        sec_lay.addLayout(sec_form)
+
+        self.approval_chk = QCheckBox()
+        sec_lay.addWidget(self.approval_chk)
+
+        sec_btn_row = QHBoxLayout()
+        sec_btn_row.addStretch()
+        self.sec_save_btn = QPushButton()
+        self.sec_save_btn.setProperty("class", "primaryBtn")
+        self.sec_save_btn.clicked.connect(self._save_settings)
+        sec_btn_row.addWidget(self.sec_save_btn)
+        sec_lay.addLayout(sec_btn_row)
+        root.addWidget(self.sec_group)
+
+        # Transfer & Network Settings GroupBox
+        self.net_group = QGroupBox()
+        net_lay = QVBoxLayout(self.net_group)
+        net_lay.setContentsMargins(8, 8, 8, 8)
+        net_lay.setSpacing(6)
 
         form = QFormLayout()
-        form.setSpacing(10)
+        form.setSpacing(6)
         self._form_labels: list[tuple[QLabel, str]] = []
 
         def _add_form_row(key: str, field_widget) -> None:
@@ -98,6 +147,7 @@ class SettingsView(QWidget):
         self.server_name_edit = QLineEdit()
 
         dir_row = QHBoxLayout()
+        dir_row.setSpacing(4)
         self.save_dir_edit = QLineEdit()
         self.browse_btn = QPushButton()
         self.browse_btn.clicked.connect(self._browse_dir)
@@ -108,6 +158,7 @@ class SettingsView(QWidget):
         dir_row.addWidget(self.open_dir_btn)
 
         photos_row = QHBoxLayout()
+        photos_row.setSpacing(4)
         self.photos_dir_edit = QLineEdit()
         self.photos_browse_btn = QPushButton()
         self.photos_browse_btn.clicked.connect(self._browse_photos_dir)
@@ -128,9 +179,6 @@ class SettingsView(QWidget):
 
         self.concurrency_spin = QSpinBox()
         self.concurrency_spin.setRange(1, 16)
-
-        self.ttl_spin = QSpinBox()
-        self.ttl_spin.setRange(1, 30)
 
         self.quality_combo = QComboBox()
         self.quality_combo.addItem("", "original")
@@ -156,7 +204,6 @@ class SettingsView(QWidget):
         _add_form_row("set.net.interface", self.iface_combo)
         _add_form_row("set.net.max_size", self.max_size_spin)
         _add_form_row("set.net.concurrency", self.concurrency_spin)
-        _add_form_row("set.net.ttl", self.ttl_spin)
         _add_form_row("set.net.quality_default", self.quality_combo)
         _add_form_row("set.net.max_edge", self.max_edge_spin)
         _add_form_row("set.net.jpeg_q", self.jpeg_quality_spin)
@@ -188,25 +235,21 @@ class SettingsView(QWidget):
         self.save_btn.clicked.connect(self._save_settings)
         btn_row.addWidget(self.save_btn)
         net_lay.addLayout(btn_row)
-        root.addWidget(net_card)
+        root.addWidget(self.net_group)
 
-        # iPhone Push Notifications Card (ntfy)
-        push_card = QFrame()
-        push_card.setProperty("class", "card")
-        push_lay = QVBoxLayout(push_card)
-        push_lay.setContentsMargins(16, 16, 16, 16)
-        push_lay.setSpacing(10)
-
-        self.push_title = QLabel()
-        self.push_title.setProperty("class", "cardTitle")
-        push_lay.addWidget(self.push_title)
+        # iPhone Push Notifications GroupBox (ntfy)
+        self.push_group = QGroupBox()
+        push_lay = QVBoxLayout(self.push_group)
+        push_lay.setContentsMargins(8, 8, 8, 8)
+        push_lay.setSpacing(6)
 
         self.push_notify_chk = QCheckBox()
         push_lay.addWidget(self.push_notify_chk)
 
         push_form = QFormLayout()
-        push_form.setSpacing(10)
+        push_form.setSpacing(6)
         topic_row = QHBoxLayout()
+        topic_row.setSpacing(4)
         self.push_topic_edit = QLineEdit()
         self.push_topic_edit.textChanged.connect(self._update_push_topic_hint)
 
@@ -243,21 +286,19 @@ class SettingsView(QWidget):
         self.push_save_btn.clicked.connect(self._save_settings)
         push_btn_row.addWidget(self.push_save_btn)
         push_lay.addLayout(push_btn_row)
-        root.addWidget(push_card)
+        root.addWidget(self.push_group)
 
-        # Storage Card
-        storage_card = QFrame()
-        storage_card.setProperty("class", "card")
-        st_lay = QVBoxLayout(storage_card)
-        st_lay.setContentsMargins(16, 16, 16, 16)
-        st_lay.setSpacing(8)
-        self.st_title = QLabel()
-        self.st_title.setProperty("class", "cardTitle")
+        # Storage GroupBox
+        self.storage_group = QGroupBox()
+        st_lay = QVBoxLayout(self.storage_group)
+        st_lay.setContentsMargins(8, 8, 8, 8)
+        st_lay.setSpacing(6)
         self.storage_summary_label = QLabel("")
         self.storage_summary_label.setProperty("class", "muted")
         self.storage_summary_label.setWordWrap(True)
 
         st_btns = QHBoxLayout()
+        st_btns.setSpacing(6)
         self.clean_temp_btn = QPushButton()
         self.clean_temp_btn.clicked.connect(self._clean_temp)
         self.refresh_st_btn = QPushButton()
@@ -266,10 +307,9 @@ class SettingsView(QWidget):
         st_btns.addWidget(self.refresh_st_btn)
         st_btns.addStretch()
 
-        st_lay.addWidget(self.st_title)
         st_lay.addWidget(self.storage_summary_label)
         st_lay.addLayout(st_btns)
-        root.addWidget(storage_card)
+        root.addWidget(self.storage_group)
 
         self.donate_card = DonateCard(lang=self.container.config.language, parent=self)
         root.addWidget(self.donate_card)
@@ -283,9 +323,31 @@ class SettingsView(QWidget):
     def _lang(self) -> str:
         return normalize_language(self.container.config.language)
 
+    def _on_cafe_toggled(self, checked: bool) -> None:
+        if checked:
+            self.max_devices_spin.setValue(1)
+            self.ttl_spin.setValue(60)
+            self.approval_chk.setChecked(True)
+            self.idle_timeout_spin.setValue(30)
+        else:
+            self.max_devices_spin.setValue(2)
+            self.ttl_spin.setValue(90)
+            self.idle_timeout_spin.setValue(0)
+
     def retranslate_ui(self, lang: str) -> None:
         code = normalize_language(lang)
-        self.net_title.setText(tr(code, "set.net.title"))
+        self.sec_group.setTitle(tr(code, "set.sec.title"))
+        self.cafe_mode_chk.setText(tr(code, "set.sec.cafe_chk"))
+        self.cafe_hint_lbl.setText(tr(code, "set.sec.cafe_hint"))
+        for lbl, key in self._sec_labels:
+            lbl.setText(tr(code, key))
+        self.approval_chk.setText(tr(code, "set.sec.approval_chk"))
+        self.idle_timeout_spin.setSpecialValueText(tr(code, "set.sec.idle_disabled"))
+        self.idle_timeout_spin.setSuffix(tr(code, "set.sec.idle_suffix"))
+        self.ttl_spin.setSuffix(tr(code, "set.net.ttl_sec_suffix"))
+        self.sec_save_btn.setText(tr(code, "set.net.btn.save"))
+
+        self.net_group.setTitle(tr(code, "set.net.title"))
         for lbl, key in self._form_labels:
             lbl.setText(tr(code, key))
 
@@ -299,7 +361,6 @@ class SettingsView(QWidget):
         self.photos_dir_edit.setPlaceholderText(tr(code, "set.net.photos_ph"))
         self.mdns_hostname_edit.setPlaceholderText(tr(code, "set.net.mdns_ph"))
         self.max_size_spin.setSpecialValueText(tr(code, "set.net.max_size_unlimited"))
-        self.ttl_spin.setSuffix(tr(code, "set.net.ttl_suffix"))
 
         self.quality_combo.setItemText(0, tr(code, "set.net.quality.orig"))
         self.quality_combo.setItemText(1, tr(code, "set.net.quality.opt"))
@@ -311,7 +372,7 @@ class SettingsView(QWidget):
         self.firewall_btn.setText(tr(code, "set.net.btn.firewall"))
         self.save_btn.setText(tr(code, "set.net.btn.save"))
 
-        self.push_title.setText(tr(code, "set.push.title"))
+        self.push_group.setTitle(tr(code, "set.push.title"))
         self.push_notify_chk.setText(tr(code, "set.push.chk"))
         self.push_topic_lbl.setText(tr(code, "set.push.topic"))
         self.push_topic_edit.setPlaceholderText(tr(code, "set.push.placeholder"))
@@ -324,7 +385,7 @@ class SettingsView(QWidget):
         self.push_guide.setText(tr(code, "set.push.guide"))
         self.push_save_btn.setText(tr(code, "set.net.btn.save"))
 
-        self.st_title.setText(tr(code, "set.storage.title"))
+        self.storage_group.setTitle(tr(code, "set.storage.title"))
         self.clean_temp_btn.setText(tr(code, "set.storage.btn.clean"))
         self.refresh_st_btn.setText(tr(code, "set.storage.btn.refresh"))
 
@@ -336,6 +397,15 @@ class SettingsView(QWidget):
         lang_code = normalize_language(cfg.language)
         l_idx = self.lang_combo.findData(lang_code)
         self.lang_combo.setCurrentIndex(l_idx if l_idx >= 0 else 0)
+
+        self.cafe_mode_chk.blockSignals(True)
+        self.cafe_mode_chk.setChecked(cfg.cafe_mode)
+        self.cafe_mode_chk.blockSignals(False)
+        self.max_devices_spin.setValue(cfg.max_paired_devices)
+        self.ttl_spin.setValue(max(30, min(1800, cfg.pairing_ttl_seconds)))
+        self.approval_chk.setChecked(cfg.require_pairing_approval)
+        self.idle_timeout_spin.setValue(cfg.idle_timeout_minutes)
+
         self.server_name_edit.setText(cfg.server_name)
         self.mdns_hostname_edit.setText(cfg.mdns_hostname)
         self.mdns_chk.setChecked(cfg.mdns_enabled)
@@ -344,7 +414,6 @@ class SettingsView(QWidget):
         self.port_spin.setValue(cfg.port)
         self.max_size_spin.setValue(cfg.max_file_size_mb)
         self.concurrency_spin.setValue(cfg.max_concurrent_uploads)
-        self.ttl_spin.setValue(max(1, cfg.pairing_ttl_seconds // 60))
         q_idx = self.quality_combo.findData(cfg.default_quality_mode)
         self.quality_combo.setCurrentIndex(q_idx if q_idx >= 0 else 0)
         self.max_edge_spin.setValue(cfg.compression_max_edge)
@@ -549,12 +618,16 @@ class SettingsView(QWidget):
         selected_lang = str(self.lang_combo.currentData() or self.container.config.language)
         updates = {
             "language": selected_lang,
+            "cafe_mode": "true" if self.cafe_mode_chk.isChecked() else "false",
+            "max_paired_devices": str(int(self.max_devices_spin.value())),
+            "pairing_ttl_seconds": str(int(self.ttl_spin.value())),
+            "require_pairing_approval": "true" if self.approval_chk.isChecked() else "false",
+            "idle_timeout_minutes": str(int(self.idle_timeout_spin.value())),
             "save_directory": str(dir_path),
             "photos_directory": "",
             "port": str(new_port),
             "max_file_size_mb": str(self.max_size_spin.value()),
             "max_concurrent_uploads": str(self.concurrency_spin.value()),
-            "pairing_ttl_seconds": str(int(self.ttl_spin.value()) * 60),
             "auto_start": "true" if auto_start else "false",
             "start_minimized": "true" if start_min else "false",
             "notifications_enabled": "true" if self.notify_chk.isChecked() else "false",

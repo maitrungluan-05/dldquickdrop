@@ -97,3 +97,19 @@ def revoke_device(
             detail={"code": "DEVICE_NOT_FOUND", "message": "Device not found."},
         )
     return {"device": device}
+
+
+@router.post("/devices/deduplicate")
+def deduplicate_devices(
+    container: AppContainer = Depends(require_localhost_admin),
+) -> dict:
+    result = container.pairing_service.deduplicate_devices()
+    return {**result, "devices": container.repo.list_devices()}
+
+
+@router.post("/devices/clear-all")
+def clear_all_devices(
+    container: AppContainer = Depends(require_localhost_admin),
+) -> dict:
+    result = container.pairing_service.clear_all_devices()
+    return {**result, "devices": container.repo.list_devices()}

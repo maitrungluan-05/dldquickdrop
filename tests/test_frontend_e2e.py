@@ -31,7 +31,7 @@ def test_webapp_and_pwa_assets_served(app_env: dict[str, Any]) -> None:
         ("/pair", "iCloud Drive/Shortcuts/DLDQuickDrop/config.json"),
         ("/pair", "lang-toggle-btn"),
         ("/manifest.json", '"short_name"'),
-        ("/sw.js", "dld-quickdrop-shell-v12"),
+        ("/sw.js", "dld-quickdrop-shell-v13"),
         ("/static/css/styles.css", "#0B1120"),
         ("/static/js/i18n.js", "Tự động lưu kết nối vào iPhone"),
         ("/static/js/i18n.js", "Auto-Save Connection to iPhone"),

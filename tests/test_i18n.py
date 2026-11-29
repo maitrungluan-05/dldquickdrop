@@ -108,14 +108,16 @@ win = MainWindow(container=container, server_runner=runner, app_icon=QIcon(), en
 try:
     assert win.lang_btn.text() == "🇺🇸 EN"
     assert win.donate_btn.text() == "☕ Buy me a coffee"
-    assert win._nav_buttons[0].text() == "Dashboard"
+    assert win.tabs.tabText(0) == "Dashboard"
+    assert win.cafe_btn.text() == "Public Wi-Fi: Normal"
 
     win.toggle_language()
     qt_app.processEvents()
     assert container.config.language == "vi"
     assert win.lang_btn.text() == "🇻🇳 VI"
     assert win.donate_btn.text() == "☕ Ủng hộ tác giả"
-    assert win._nav_buttons[0].text() == "Tổng quan"
+    assert win.tabs.tabText(0) == "Tổng quan"
+    assert win.cafe_btn.text() == "Wi-Fi công cộng: Tắt"
     assert win.settings_view.lang_combo.currentData() == "vi"
     assert container.repo.get_all_settings()["language"] == "vi"
 
@@ -123,7 +125,7 @@ try:
     qt_app.processEvents()
     assert container.config.language == "en"
     assert win.lang_btn.text() == "🇺🇸 EN"
-    assert win._nav_buttons[0].text() == "Dashboard"
+    assert win.tabs.tabText(0) == "Dashboard"
 finally:
     win.dashboard_view._countdown_timer.stop()
     container.events.unsubscribe_sync(win._on_bus_event)

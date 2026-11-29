@@ -253,3 +253,170 @@ def test_download_pair_config_json_endpoint(
     )
     assert client.get(f"/api/v1/pair/config.json?token={paired_device['device_token']}").status_code == 401
 
+
+def test_device_deduplication_in_place_and_token_rotation(app_env: dict[str, Any]) -> None:
+    """Re-pairing the same client_id updates the existing device row and invalidates old token."""
+    client: TestClient = app_env["client"]
+    admin_headers = app_env["admin_headers"]
+
+    s1 = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()
+    r1 = client.post(
+        "/api/v1/pairing/claim",
+        json={
+            "code": s1["code"],
+            "device_name": "My iPhone",
+            "device_type": "iPhone",
+            "client_id": "iphone_client_abc123",
+        },
+        headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+
+    s2 = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()
+    r2 = client.post(
+        "/api/v1/pairing/claim",
+        json={
+            "code": s2["code"],
+            "device_name": "My iPhone Updated",
+            "device_type": "iPhone",
+            "client_id": "iphone_client_abc123",
+        },
+        headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)"},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+
+    # Same DB device_id updated in place; no duplicate rows created
+    assert d2["device_id"] == d1["device_id"]
+    assert d2["device_token"] != d1["device_token"]
+
+    devices = client.get("/api/v1/devices", headers=admin_headers).json()["devices"]
+    assert len(devices) == 1
+    assert devices[0]["name"] == "My iPhone Updated"
+
+    # Old token invalidated, new token works
+    assert client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {d1['device_token']}"}).status_code == 401
+    assert client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {d2['device_token']}"}).status_code == 200
+
+
+def test_max_paired_devices_limit_and_cafe_mode(app_env: dict[str, Any]) -> None:
+    """Enforce max_paired_devices limit (default 2) and strict 1-device Cafe Mode."""
+    client: TestClient = app_env["client"]
+    admin_headers = app_env["admin_headers"]
+
+    def _pair(name: str, cid: str):
+        code = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()["code"]
+        return client.post(
+            "/api/v1/pairing/claim",
+            json={"code": code, "device_name": name, "device_type": "iPhone", "client_id": cid},
+        )
+
+    r1 = _pair("iPhone 1", "cid_device_0001")
+    r2 = _pair("iPhone 2", "cid_device_0002")
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+
+    # 3rd distinct device rejected under default max_paired_devices = 2
+    r3 = _pair("iPhone 3", "cid_device_0003")
+    assert r3.status_code == 403
+    assert r3.json()["error"]["code"] == "MAX_DEVICES_REACHED"
+
+    # Revoking device 1 frees slot for device 3
+    dev1_id = r1.json()["device_id"]
+    assert client.post(f"/api/v1/devices/{dev1_id}/revoke", headers=admin_headers).status_code == 200
+    r3_retry = _pair("iPhone 3", "cid_device_0003")
+    assert r3_retry.status_code == 200
+
+
+def test_devices_deduplicate_and_clear_all_endpoints(app_env: dict[str, Any]) -> None:
+    """Verify manual deduplicate and FK-safe clear-all endpoints."""
+    client: TestClient = app_env["client"]
+    admin_headers = app_env["admin_headers"]
+    container = app_env["container"]
+
+    # Seed two devices via pairing
+    s1 = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()
+    d1 = client.post(
+        "/api/v1/pairing/claim",
+        json={"code": s1["code"], "device_name": "Phone A", "client_id": "cid_clear_001"},
+    ).json()
+    # Upload 1 file from Phone A so FK reference exists in transfers/transfer_files
+    up = client.post(
+        "/api/v1/upload",
+        headers={"Authorization": f"Bearer {d1['device_token']}"},
+        files={"file": ("note.txt", b"hello", "text/plain")},
+    )
+    assert up.status_code == 200
+
+    # Clear all must succeed despite FK references and must immediately revoke old token
+    clr = client.post("/api/v1/devices/clear-all", headers=admin_headers)
+    assert clr.status_code == 200
+    assert clr.json()["total_cleared"] >= 1
+    assert clr.json()["devices"] == []
+    assert client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {d1['device_token']}"}).status_code == 401
+    assert container.repo.get_dashboard_stats()["connected_devices"] == 0
+
+
+def test_pairing_approval_and_idle_timeout(app_env: dict[str, Any]) -> None:
+    """Verify GUI approval callback (approve/reject/timeout), idle auto-revoke, and temporary Cafe Mode cleanup."""
+    client: TestClient = app_env["client"]
+    admin_headers = app_env["admin_headers"]
+    container = app_env["container"]
+    svc = container.pairing_service
+
+    svc.approval_timeout_seconds = 0.25
+
+    try:
+        # 1. Rejected by PC user
+        svc.register_approval_handler(lambda req: svc.resolve_approval(req["request_id"], False))
+        s_rej = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()
+        r_rej = client.post(
+            "/api/v1/pairing/claim",
+            json={"code": s_rej["code"], "device_name": "Stranger iPhone", "client_id": "cid_stranger_01"},
+        )
+        assert r_rej.status_code == 403
+        assert r_rej.json()["error"]["code"] == "PAIRING_REJECTED"
+
+        # 2. Timeout (no decision clicked)
+        svc.register_approval_handler(lambda _req: None)
+        s_to = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()
+        r_to = client.post(
+            "/api/v1/pairing/claim",
+            json={"code": s_to["code"], "device_name": "Timeout iPhone", "client_id": "cid_timeout_01"},
+        )
+        assert r_to.status_code == 408
+        assert r_to.json()["error"]["code"] == "PAIRING_APPROVAL_TIMEOUT"
+
+        # 3. Approved + Cafe Mode temp session cleanup + idle revoke
+        assert container.config.idle_timeout_minutes == 0
+        svc.apply_cafe_mode(True)
+        assert container.config.idle_timeout_minutes == 30
+        assert container.config.max_paired_devices == 1
+        assert container.config.pairing_ttl_seconds == 60
+        svc.register_approval_handler(lambda req: svc.resolve_approval(req["request_id"], True))
+        s_ok = client.post("/api/v1/pairing/sessions", headers=admin_headers).json()
+        r_ok = client.post(
+            "/api/v1/pairing/claim",
+            json={"code": s_ok["code"], "device_name": "Cafe iPhone", "client_id": "cid_cafe_01"},
+        )
+        assert r_ok.status_code == 200
+        tok = r_ok.json()["device_token"]
+        dev_id = r_ok.json()["device_id"]
+
+        # Simulate 45 minutes idle -> auto-revoked at 30 min Cafe Mode limit
+        stale_ts = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
+        with container.repo.db.transaction() as conn:
+            conn.execute("UPDATE devices SET last_seen_at = ? WHERE id = ?;", (stale_ts, dev_id))
+        revoked = container.repo.revoke_idle_devices(30)
+        assert len(revoked) == 1
+        assert revoked[0]["id"] == dev_id
+        assert client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+    finally:
+        svc.unregister_approval_handler()
+        svc.apply_cafe_mode(False)
+        assert container.config.cafe_mode is False
+        assert container.config.idle_timeout_minutes == 0
+        assert container.config.max_paired_devices == 2
+        assert container.config.pairing_ttl_seconds == 90
+

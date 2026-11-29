@@ -6,6 +6,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from app.database.db import Database
+from app.security.fingerprint import compute_device_fingerprint
 
 
 def _migration_v1(conn: sqlite3.Connection) -> None:
@@ -235,9 +236,76 @@ def _migration_v2(conn: sqlite3.Connection) -> None:
         conn.execute(stmt)
 
 
+def _migration_v3(conn: sqlite3.Connection) -> None:
+    """Add device_fingerprint, client_id, is_temporary, is_hidden and merge legacy duplicates."""
+    cols = {
+        row[1] if isinstance(row, tuple) else row["name"]
+        for row in conn.execute("PRAGMA table_info(devices);").fetchall()
+    }
+    alter_defs = [
+        ("client_id", "TEXT NOT NULL DEFAULT ''"),
+        ("device_fingerprint", "TEXT NOT NULL DEFAULT ''"),
+        ("is_temporary", "INTEGER NOT NULL DEFAULT 0"),
+        ("is_hidden", "INTEGER NOT NULL DEFAULT 0"),
+    ]
+    for col_name, col_def in alter_defs:
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE devices ADD COLUMN {col_name} {col_def};")
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_fingerprint ON devices(device_fingerprint);")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_devices_client_id ON devices(client_id);")
+
+    # Backfill fingerprints for existing rows
+    rows = conn.execute(
+        """
+        SELECT id, name, device_type, user_agent, client_id, device_fingerprint,
+               last_ip, is_revoked, is_connected, last_seen_at
+        FROM devices
+        ORDER BY is_revoked ASC, is_connected DESC, last_seen_at DESC;
+        """
+    ).fetchall()
+
+    groups: dict[str, list[dict]] = {}
+    for raw in rows:
+        item = dict(raw)
+        fp = (item.get("device_fingerprint") or "").strip()
+        if not fp:
+            fp = compute_device_fingerprint(
+                client_id=item.get("client_id") or "",
+                user_agent=item.get("user_agent") or "",
+                device_type=item.get("device_type") or "iOS",
+                client_ip=item.get("last_ip") or "",
+                device_name=item.get("name") or "",
+            )
+            conn.execute(
+                "UPDATE devices SET device_fingerprint = ? WHERE id = ?;",
+                (fp, item["id"]),
+            )
+            item["device_fingerprint"] = fp
+        groups.setdefault(fp, []).append(item)
+
+    # Deduplicate legacy rows sharing the same fingerprint
+    for _fp, items in groups.items():
+        if len(items) <= 1:
+            continue
+        winner = items[0]
+        winner_id = winner["id"]
+        for dup in items[1:]:
+            dup_id = dup["id"]
+            conn.execute("UPDATE transfers SET device_id = ? WHERE device_id = ?;", (winner_id, dup_id))
+            conn.execute("UPDATE transfer_files SET device_id = ? WHERE device_id = ?;", (winner_id, dup_id))
+            conn.execute("UPDATE download_tokens SET device_id = ? WHERE device_id = ?;", (winner_id, dup_id))
+            conn.execute(
+                "UPDATE pairing_sessions SET claimed_device_id = ? WHERE claimed_device_id = ?;",
+                (winner_id, dup_id),
+            )
+            conn.execute("DELETE FROM devices WHERE id = ?;", (dup_id,))
+
+
 MIGRATIONS: list[tuple[int, str, callable]] = [
     (1, "initial_schema", _migration_v1),
     (2, "bidirectional_and_compression", _migration_v2),
+    (3, "device_fingerprint_and_security", _migration_v3),
 ]
 
 

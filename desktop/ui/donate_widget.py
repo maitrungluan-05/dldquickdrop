@@ -123,23 +123,23 @@ def _copy_with_feedback(
 
 
 class _AccountInfoPanel(QFrame):
-    """Reusable dark info box displaying Techcombank recipient details."""
+    """Classic light Win32 panel displaying Techcombank recipient details."""
 
     def __init__(self, lang: str = "en", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setStyleSheet(
-            "QFrame { background-color: #0B1120; border: 1px solid #1F2937; border-radius: 10px; }"
+            "QFrame { background-color: #FFFFFF; border: 1px solid #A0A0A0; border-radius: 0px; }"
         )
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(6)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(5)
 
         self._rows: list[tuple[str, QLabel]] = []
         rows = [
-            ("donate.bank_label", DONATE_BANK, "#F8FAFC"),
-            ("donate.acc_num_label", DONATE_ACCOUNT_NUMBER, "#60A5FA"),
-            ("donate.acc_name_label", DONATE_ACCOUNT_NAME, "#F8FAFC"),
-            ("donate.note_label", DONATE_TRANSFER_NOTE, "#E2E8F0"),
+            ("donate.bank_label", DONATE_BANK, "#111111"),
+            ("donate.acc_num_label", DONATE_ACCOUNT_NUMBER, "#2B579A"),
+            ("donate.acc_name_label", DONATE_ACCOUNT_NAME, "#111111"),
+            ("donate.note_label", DONATE_TRANSFER_NOTE, "#222222"),
         ]
         for key, val_text, val_color in rows:
             row = QHBoxLayout()
@@ -178,7 +178,7 @@ class VietQrImageWidget(QLabel):
         self.setFixedSize(qr_size + 16, qr_size + 16)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setStyleSheet(
-            "background-color: #FFFFFF; border-radius: 12px; padding: 8px; border: 1px solid #E2E8F0;"
+            "background-color: #FFFFFF; border-radius: 0px; padding: 6px; border: 1px solid #828790;"
         )
         self.destroyed.connect(self._mark_dead)
 

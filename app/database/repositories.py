@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.database.db import Database
+from app.security.fingerprint import compute_device_fingerprint, sanitize_client_id
 
 
 def _utc_now() -> str:
@@ -81,6 +82,69 @@ class QuickDropRepository:
             )
             return cur.rowcount
 
+    def inspect_pairing_session(self, code_hash: str) -> str:
+        """Read-only check of a pairing session status without consuming it."""
+        now = _utc_now()
+        with self.db.read_conn() as conn:
+            session = conn.execute(
+                "SELECT status, expires_at FROM pairing_sessions WHERE code_hash = ?;",
+                (code_hash,),
+            ).fetchone()
+            if session is None:
+                return "invalid"
+            status = session["status"]
+            if status == "claimed":
+                return "already_claimed"
+            if status == "revoked":
+                return "revoked"
+            if status == "expired" or session["expires_at"] <= now:
+                return "expired"
+            return "active"
+
+    def find_device_by_identity(
+        self, client_id: str, device_fingerprint: str
+    ) -> dict[str, Any] | None:
+        """Look up an existing paired device by stable client_id or device_fingerprint."""
+        clean_cid = sanitize_client_id(client_id)
+        fp = (device_fingerprint or "").strip()
+        with self.db.read_conn() as conn:
+            if clean_cid:
+                row = conn.execute(
+                    """
+                    SELECT * FROM devices
+                    WHERE client_id = ?
+                    ORDER BY is_hidden ASC, is_revoked ASC, is_connected DESC, last_seen_at DESC
+                    LIMIT 1;
+                    """,
+                    (clean_cid,),
+                ).fetchone()
+                if row is not None:
+                    return dict(row)
+            if fp:
+                row = conn.execute(
+                    """
+                    SELECT * FROM devices
+                    WHERE device_fingerprint = ?
+                    ORDER BY is_hidden ASC, is_revoked ASC, is_connected DESC, last_seen_at DESC
+                    LIMIT 1;
+                    """,
+                    (fp,),
+                ).fetchone()
+                if row is not None:
+                    return dict(row)
+        return None
+
+    def count_active_connected_devices(self) -> int:
+        with self.db.read_conn() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt
+                FROM devices
+                WHERE is_revoked = 0 AND is_connected = 1 AND is_hidden = 0;
+                """
+            ).fetchone()
+        return int(row["cnt"]) if row else 0
+
     def claim_pairing_session_and_create_device(
         self,
         code_hash: str,
@@ -90,10 +154,21 @@ class QuickDropRepository:
         token_hash: str,
         token_prefix: str,
         client_ip: str,
+        client_id: str = "",
+        device_fingerprint: str = "",
+        max_paired_devices: int = 0,
+        is_temporary: bool = False,
     ) -> tuple[str, dict[str, Any] | None]:
-        """Atomically validate & claim one-time pairing code and create device record."""
+        """Atomically validate & claim pairing code and create/update deduplicated device record."""
         now = _utc_now()
-        device_id = str(uuid.uuid4())
+        clean_cid = sanitize_client_id(client_id)
+        fp = (device_fingerprint or "").strip() or compute_device_fingerprint(
+            client_id=clean_cid,
+            user_agent=user_agent,
+            device_type=device_type,
+            client_ip=client_ip,
+            device_name=device_name,
+        )
 
         with self.db.transaction() as conn:
             session = conn.execute(
@@ -115,6 +190,46 @@ class QuickDropRepository:
                 )
                 return "expired", None
 
+            existing = None
+            if clean_cid:
+                existing = conn.execute(
+                    """
+                    SELECT * FROM devices
+                    WHERE client_id = ?
+                    ORDER BY is_hidden ASC, is_revoked ASC, is_connected DESC, last_seen_at DESC
+                    LIMIT 1;
+                    """,
+                    (clean_cid,),
+                ).fetchone()
+            if existing is None and fp:
+                existing = conn.execute(
+                    """
+                    SELECT * FROM devices
+                    WHERE device_fingerprint = ?
+                    ORDER BY is_hidden ASC, is_revoked ASC, is_connected DESC, last_seen_at DESC
+                    LIMIT 1;
+                    """,
+                    (fp,),
+                ).fetchone()
+
+            is_already_active = (
+                existing is not None
+                and int(existing["is_revoked"]) == 0
+                and int(existing["is_connected"]) == 1
+                and int(existing["is_hidden"]) == 0
+            )
+            if not is_already_active and max_paired_devices > 0:
+                cnt_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS cnt
+                    FROM devices
+                    WHERE is_revoked = 0 AND is_connected = 1 AND is_hidden = 0;
+                    """
+                ).fetchone()
+                if cnt_row and int(cnt_row["cnt"]) >= max_paired_devices:
+                    return "max_devices_reached", None
+
+            device_id = existing["id"] if existing is not None else str(uuid.uuid4())
             cur = conn.execute(
                 """
                 UPDATE pairing_sessions
@@ -126,26 +241,68 @@ class QuickDropRepository:
             if cur.rowcount != 1:
                 return "already_claimed", None
 
-            conn.execute(
-                """
-                INSERT INTO devices (
-                    id, name, device_type, user_agent, token_hash, token_prefix,
-                    last_ip, is_revoked, is_connected, created_at, last_seen_at
+            temp_flag = 1 if is_temporary else 0
+            if existing is not None:
+                # Update existing device in place, invalidating any prior token_hash
+                conn.execute(
+                    """
+                    UPDATE devices
+                    SET name = ?,
+                        device_type = ?,
+                        user_agent = ?,
+                        client_id = CASE WHEN ? != '' THEN ? ELSE client_id END,
+                        device_fingerprint = ?,
+                        token_hash = ?,
+                        token_prefix = ?,
+                        last_ip = ?,
+                        is_revoked = 0,
+                        is_connected = 1,
+                        is_hidden = 0,
+                        is_temporary = ?,
+                        revoked_at = NULL,
+                        last_seen_at = ?
+                    WHERE id = ?;
+                    """,
+                    (
+                        device_name,
+                        device_type,
+                        user_agent,
+                        clean_cid,
+                        clean_cid,
+                        fp,
+                        token_hash,
+                        token_prefix,
+                        client_ip,
+                        temp_flag,
+                        now,
+                        device_id,
+                    ),
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?);
-                """,
-                (
-                    device_id,
-                    device_name,
-                    device_type,
-                    user_agent,
-                    token_hash,
-                    token_prefix,
-                    client_ip,
-                    now,
-                    now,
-                ),
-            )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO devices (
+                        id, name, device_type, user_agent, client_id, device_fingerprint,
+                        token_hash, token_prefix, last_ip, is_revoked, is_connected,
+                        is_temporary, is_hidden, created_at, last_seen_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, 0, ?, ?);
+                    """,
+                    (
+                        device_id,
+                        device_name,
+                        device_type,
+                        user_agent,
+                        clean_cid,
+                        fp,
+                        token_hash,
+                        token_prefix,
+                        client_ip,
+                        temp_flag,
+                        now,
+                        now,
+                    ),
+                )
             device_row = conn.execute(
                 "SELECT * FROM devices WHERE id = ?;", (device_id,)
             ).fetchone()
@@ -170,14 +327,17 @@ class QuickDropRepository:
             ).fetchone()
         return dict(row) if row else None
 
-    def list_devices(self) -> list[dict[str, Any]]:
+    def list_devices(self, include_hidden: bool = False) -> list[dict[str, Any]]:
+        where_clause = "" if include_hidden else "WHERE is_hidden = 0"
         with self.db.read_conn() as conn:
             rows = conn.execute(
-                """
-                SELECT id, name, device_type, user_agent, token_prefix, last_ip,
-                       is_revoked, is_connected, created_at, last_seen_at, revoked_at
+                f"""
+                SELECT id, name, device_type, user_agent, client_id, device_fingerprint,
+                       token_prefix, last_ip, is_revoked, is_connected, is_temporary,
+                       is_hidden, created_at, last_seen_at, revoked_at
                 FROM devices
-                ORDER BY is_revoked ASC, last_seen_at DESC;
+                {where_clause}
+                ORDER BY is_revoked ASC, is_connected DESC, last_seen_at DESC;
                 """
             ).fetchall()
         return [dict(r) for r in rows]
@@ -198,8 +358,9 @@ class QuickDropRepository:
             )
             row = conn.execute(
                 """
-                SELECT id, name, device_type, user_agent, token_prefix, last_ip,
-                       is_revoked, is_connected, created_at, last_seen_at, revoked_at
+                SELECT id, name, device_type, user_agent, client_id, device_fingerprint,
+                       token_prefix, last_ip, is_revoked, is_connected, is_temporary,
+                       is_hidden, created_at, last_seen_at, revoked_at
                 FROM devices WHERE id = ?;
                 """,
                 (device_id,),
@@ -219,13 +380,164 @@ class QuickDropRepository:
             )
             row = conn.execute(
                 """
-                SELECT id, name, device_type, user_agent, token_prefix, last_ip,
-                       is_revoked, is_connected, created_at, last_seen_at, revoked_at
+                SELECT id, name, device_type, user_agent, client_id, device_fingerprint,
+                       token_prefix, last_ip, is_revoked, is_connected, is_temporary,
+                       is_hidden, created_at, last_seen_at, revoked_at
                 FROM devices WHERE id = ?;
                 """,
                 (device_id,),
             ).fetchone()
         return dict(row) if row else None
+
+    def deduplicate_devices(self) -> dict[str, int]:
+        """Merge duplicate visible device rows sharing the same fingerprint/identity safely."""
+        merged_groups = 0
+        removed_count = 0
+        with self.db.transaction() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, name, device_type, user_agent, client_id, device_fingerprint,
+                       last_ip, is_revoked, is_connected, last_seen_at
+                FROM devices
+                WHERE is_hidden = 0
+                ORDER BY is_revoked ASC, is_connected DESC, last_seen_at DESC;
+                """
+            ).fetchall()
+            groups: dict[str, list[dict[str, Any]]] = {}
+            for r in rows:
+                item = dict(r)
+                fp = (item.get("device_fingerprint") or "").strip()
+                if not fp:
+                    fp = compute_device_fingerprint(
+                        client_id=item.get("client_id") or "",
+                        user_agent=item.get("user_agent") or "",
+                        device_type=item.get("device_type") or "iOS",
+                        client_ip=item.get("last_ip") or "",
+                        device_name=item.get("name") or "",
+                    )
+                    conn.execute(
+                        "UPDATE devices SET device_fingerprint = ? WHERE id = ?;",
+                        (fp, item["id"]),
+                    )
+                groups.setdefault(fp, []).append(item)
+
+            for items in groups.values():
+                if len(items) <= 1:
+                    continue
+                merged_groups += 1
+                winner_id = items[0]["id"]
+                for dup in items[1:]:
+                    dup_id = dup["id"]
+                    conn.execute(
+                        "UPDATE transfers SET device_id = ? WHERE device_id = ?;",
+                        (winner_id, dup_id),
+                    )
+                    conn.execute(
+                        "UPDATE transfer_files SET device_id = ? WHERE device_id = ?;",
+                        (winner_id, dup_id),
+                    )
+                    conn.execute(
+                        "UPDATE download_tokens SET device_id = ? WHERE device_id = ?;",
+                        (winner_id, dup_id),
+                    )
+                    conn.execute(
+                        "UPDATE pairing_sessions SET claimed_device_id = ? WHERE claimed_device_id = ?;",
+                        (winner_id, dup_id),
+                    )
+                    conn.execute("DELETE FROM devices WHERE id = ?;", (dup_id,))
+                    removed_count += 1
+        return {"merged_groups": merged_groups, "removed_count": removed_count}
+
+    def clear_all_devices(self) -> dict[str, int]:
+        """Revoke all devices, delete unreferenced rows, and hide any FK-referenced rows."""
+        now = _utc_now()
+        deleted_count = 0
+        archived_count = 0
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE devices
+                SET is_revoked = 1, is_connected = 0,
+                    revoked_at = COALESCE(revoked_at, ?)
+                WHERE is_hidden = 0;
+                """,
+                (now,),
+            )
+            conn.execute("DELETE FROM download_tokens;")
+
+            visible_ids = [
+                r["id"]
+                for r in conn.execute("SELECT id FROM devices WHERE is_hidden = 0;").fetchall()
+            ]
+            for dev_id in visible_ids:
+                has_ref = conn.execute(
+                    """
+                    SELECT 1 FROM transfers WHERE device_id = ?
+                    UNION ALL
+                    SELECT 1 FROM transfer_files WHERE device_id = ?
+                    LIMIT 1;
+                    """,
+                    (dev_id, dev_id),
+                ).fetchone()
+                if has_ref:
+                    conn.execute("UPDATE devices SET is_hidden = 1 WHERE id = ?;", (dev_id,))
+                    archived_count += 1
+                else:
+                    conn.execute(
+                        "UPDATE pairing_sessions SET claimed_device_id = NULL WHERE claimed_device_id = ?;",
+                        (dev_id,),
+                    )
+                    conn.execute("DELETE FROM devices WHERE id = ?;", (dev_id,))
+                    deleted_count += 1
+
+        return {
+            "deleted_count": deleted_count,
+            "archived_count": archived_count,
+            "total_cleared": deleted_count + archived_count,
+        }
+
+    def revoke_idle_devices(self, idle_timeout_minutes: int) -> list[dict[str, Any]]:
+        """Auto-revoke connected devices idle longer than idle_timeout_minutes."""
+        if idle_timeout_minutes <= 0:
+            return []
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        cutoff = (now_dt - timedelta(minutes=idle_timeout_minutes)).isoformat()
+        revoked_rows: list[dict[str, Any]] = []
+        with self.db.transaction() as conn:
+            targets = conn.execute(
+                """
+                SELECT id, name, device_type, last_ip
+                FROM devices
+                WHERE is_revoked = 0 AND is_connected = 1 AND is_hidden = 0 AND last_seen_at < ?;
+                """,
+                (cutoff,),
+            ).fetchall()
+            for r in targets:
+                conn.execute(
+                    """
+                    UPDATE devices
+                    SET is_revoked = 1, is_connected = 0, revoked_at = ?
+                    WHERE id = ?;
+                    """,
+                    (now, r["id"]),
+                )
+                revoked_rows.append(dict(r))
+        return revoked_rows
+
+    def revoke_temporary_devices(self) -> int:
+        """Revoke all temporary Cafe Mode devices (called on app shutdown or mode exit)."""
+        now = _utc_now()
+        with self.db.transaction() as conn:
+            cur = conn.execute(
+                """
+                UPDATE devices
+                SET is_revoked = 1, is_connected = 0, revoked_at = COALESCE(revoked_at, ?)
+                WHERE is_temporary = 1 AND is_revoked = 0;
+                """,
+                (now,),
+            )
+            return cur.rowcount
 
     # ---- Transfers & Transfer Files (Inbound + Outbound) ----
 
@@ -879,7 +1191,7 @@ class QuickDropRepository:
                 """
                 SELECT COUNT(*) AS connected_devices
                 FROM devices
-                WHERE is_revoked = 0 AND is_connected = 1;
+                WHERE is_revoked = 0 AND is_connected = 1 AND is_hidden = 0;
                 """
             ).fetchone()
 

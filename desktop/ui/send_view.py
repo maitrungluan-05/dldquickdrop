@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -44,7 +45,7 @@ class _DropZoneFrame(QFrame):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self.setStyleSheet(
-            "QFrame { border: 2px dashed #334155; border-radius: 12px; background-color: #0F172A; }"
+            "QFrame { border: 2px dashed #7F9DB9; border-radius: 0px; background-color: #FFFFFF; }"
         )
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
@@ -83,19 +84,14 @@ class SendToIphoneView(QWidget):
         scroll.setWidgetResizable(True)
         body = QWidget()
         root = QVBoxLayout(body)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
 
-        # Target & Quality Card
-        top_card = QFrame()
-        top_card.setProperty("class", "card")
-        top_lay = QVBoxLayout(top_card)
-        top_lay.setContentsMargins(14, 14, 14, 14)
-        top_lay.setSpacing(10)
-
-        self.top_title = QLabel()
-        self.top_title.setProperty("class", "cardTitle")
-        top_lay.addWidget(self.top_title)
+        # Target & Quality GroupBox
+        self.top_group = QGroupBox()
+        top_lay = QVBoxLayout(self.top_group)
+        top_lay.setContentsMargins(8, 8, 8, 6)
+        top_lay.setSpacing(6)
 
         target_row = QHBoxLayout()
         self.target_lbl = QLabel()
@@ -122,23 +118,23 @@ class SendToIphoneView(QWidget):
         q_row.addWidget(self.radio_optimized)
         q_row.addStretch()
         top_lay.addLayout(q_row)
-        root.addWidget(top_card)
+        root.addWidget(self.top_group)
 
         # Dropzone + Staged Files Card
         stage_card = QFrame()
         stage_card.setProperty("class", "card")
         stage_lay = QVBoxLayout(stage_card)
-        stage_lay.setContentsMargins(14, 14, 14, 14)
-        stage_lay.setSpacing(10)
+        stage_lay.setContentsMargins(8, 8, 8, 8)
+        stage_lay.setSpacing(6)
 
         self.dropzone = _DropZoneFrame()
         self.dropzone.files_dropped.connect(self._add_paths)
         dz_lay = QVBoxLayout(self.dropzone)
-        dz_lay.setContentsMargins(16, 18, 16, 18)
-        dz_lay.setSpacing(6)
+        dz_lay.setContentsMargins(12, 12, 12, 12)
+        dz_lay.setSpacing(4)
         self.dz_title = QLabel()
         self.dz_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.dz_title.setStyleSheet("font-size: 14px; font-weight: 700; border: none; background: transparent;")
+        self.dz_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #1B4B8A; border: none; background: transparent;")
         self.dz_sub = QLabel()
         self.dz_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.dz_sub.setProperty("class", "muted")
@@ -148,6 +144,7 @@ class SendToIphoneView(QWidget):
         stage_lay.addWidget(self.dropzone)
 
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(6)
         self.select_btn = QPushButton()
         self.select_btn.clicked.connect(self._browse_files)
         self.clear_btn = QPushButton()
@@ -167,10 +164,12 @@ class SendToIphoneView(QWidget):
         self.staged_table = QTableWidget(0, 4)
         self.staged_table.setHorizontalHeaderLabels(["File", "Category", "Original Size", "Remove"])
         self.staged_table.verticalHeader().setVisible(False)
-        self.staged_table.verticalHeader().setDefaultSectionSize(44)
+        self.staged_table.verticalHeader().setDefaultSectionSize(28)
+        self.staged_table.setShowGrid(True)
+        self.staged_table.setAlternatingRowColors(True)
         self.staged_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.staged_table.setMinimumHeight(140)
-        self.staged_table.setMaximumHeight(220)
+        self.staged_table.setMinimumHeight(130)
+        self.staged_table.setMaximumHeight(200)
         s_hdr = self.staged_table.horizontalHeader()
         s_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in (1, 2, 3):
@@ -182,21 +181,23 @@ class SendToIphoneView(QWidget):
         self.ready_card = QFrame()
         self.ready_card.setProperty("class", "card")
         self.ready_card.setStyleSheet(
-            "QFrame.card { border: 1px solid #2563EB; background-color: rgba(37, 99, 235, 0.10); border-radius: 12px; }"
+            "QFrame.card { border: 1px solid #2B579A; background-color: #EEF5FC; border-radius: 0px; }"
         )
         ready_lay = QHBoxLayout(self.ready_card)
-        ready_lay.setContentsMargins(14, 12, 14, 12)
-        ready_lay.setSpacing(12)
+        ready_lay.setContentsMargins(10, 8, 10, 8)
+        ready_lay.setSpacing(10)
 
         self.ready_qr_label = QLabel()
-        self.ready_qr_label.setFixedSize(110, 110)
+        self.ready_qr_label.setFixedSize(108, 108)
         self.ready_qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.ready_qr_label.setStyleSheet("background-color: #F8FAFC; border-radius: 8px; padding: 4px;")
+        self.ready_qr_label.setStyleSheet(
+            "background-color: #FFFFFF; border: 1px solid #828790; border-radius: 0px; padding: 3px;"
+        )
 
         ready_text_col = QVBoxLayout()
         ready_text_col.setSpacing(4)
         self.ready_title_label = QLabel()
-        self.ready_title_label.setStyleSheet("font-size: 14px; font-weight: 700; background: transparent;")
+        self.ready_title_label.setStyleSheet("font-size: 13px; font-weight: 700; color: #1B4B8A; background: transparent;")
         self.ready_desc_label = QLabel("")
         self.ready_desc_label.setProperty("class", "muted")
         self.ready_desc_label.setWordWrap(True)
@@ -211,39 +212,37 @@ class SendToIphoneView(QWidget):
         self.ready_card.hide()
         root.addWidget(self.ready_card)
 
-        # Outbound Transfers Status Card
-        hist_card = QFrame()
-        hist_card.setProperty("class", "card")
-        hist_lay = QVBoxLayout(hist_card)
-        hist_lay.setContentsMargins(14, 14, 14, 14)
-        hist_lay.setSpacing(8)
+        # Outbound Transfers Status GroupBox
+        self.hist_group = QGroupBox()
+        hist_lay = QVBoxLayout(self.hist_group)
+        hist_lay.setContentsMargins(8, 8, 8, 8)
+        hist_lay.setSpacing(6)
 
         hist_hdr = QHBoxLayout()
-        self.hist_title = QLabel()
-        self.hist_title.setProperty("class", "cardTitle")
         self.refresh_hist_btn = QPushButton()
         self.refresh_hist_btn.clicked.connect(self.refresh_transfers)
-        hist_hdr.addWidget(self.hist_title)
         hist_hdr.addStretch()
         hist_hdr.addWidget(self.refresh_hist_btn)
         hist_lay.addLayout(hist_hdr)
 
         self.progress_container = QVBoxLayout()
-        self.progress_container.setSpacing(6)
+        self.progress_container.setSpacing(4)
         hist_lay.addLayout(self.progress_container)
 
         self.outbound_table = QTableWidget(0, 6)
         self.outbound_table.verticalHeader().setVisible(False)
-        self.outbound_table.verticalHeader().setDefaultSectionSize(40)
+        self.outbound_table.verticalHeader().setDefaultSectionSize(28)
+        self.outbound_table.setShowGrid(True)
+        self.outbound_table.setAlternatingRowColors(True)
         self.outbound_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.outbound_table.setMinimumHeight(180)
+        self.outbound_table.setMinimumHeight(170)
         o_hdr = self.outbound_table.horizontalHeader()
         o_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         o_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         for col in (2, 3, 4, 5):
             o_hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         hist_lay.addWidget(self.outbound_table)
-        root.addWidget(hist_card, 1)
+        root.addWidget(self.hist_group, 1)
 
         scroll.setWidget(body)
         outer.addWidget(scroll)
@@ -255,7 +254,7 @@ class SendToIphoneView(QWidget):
 
     def retranslate_ui(self, lang: str) -> None:
         code = normalize_language(lang)
-        self.top_title.setText(tr(code, "send.top.title"))
+        self.top_group.setTitle(tr(code, "send.top.title"))
         self.target_lbl.setText(tr(code, "send.top.device"))
         self.refresh_dev_btn.setText(tr(code, "send.top.refresh_dev"))
         self.q_lbl.setText(tr(code, "send.top.quality"))
@@ -279,7 +278,7 @@ class SendToIphoneView(QWidget):
         self.ready_title_label.setText(tr(code, "send.ready.title_idle"))
         self.ready_desc_label.setText(tr(code, "send.ready.desc"))
         self.dismiss_btn.setText(tr(code, "common.hide"))
-        self.hist_title.setText(tr(code, "send.outbound.title"))
+        self.hist_group.setTitle(tr(code, "send.outbound.title"))
         self.refresh_hist_btn.setText(tr(code, "common.refresh"))
         self.outbound_table.setHorizontalHeaderLabels(
             [
