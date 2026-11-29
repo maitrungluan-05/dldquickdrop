@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -31,4 +32,5 @@ class TransportConfig:
         return Path(self.tls_cert_path).is_file() and Path(self.tls_key_path).is_file()
 
     def build_base_url(self, host: str, port: int) -> str:
-        return f"{self.scheme}://{host}:{port}"
+        clean_host = re.sub(r"\s+", "", (host or "").strip()).rstrip("./")
+        return f"{self.scheme}://{clean_host}:{int(port)}"

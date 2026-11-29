@@ -85,6 +85,21 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async def _mdns_ip_watcher() -> None:
+            try:
+                while True:
+                    await asyncio.sleep(15.0)
+                    if app_container.config.mdns_enabled:
+                        cur_ip = resolve_advertised_ip(app_container.config.preferred_interface)
+                        await asyncio.to_thread(
+                            app_container.mdns.update,
+                            cur_ip,
+                            app_container.config.port,
+                            app_container.config.mdns_hostname,
+                        )
+            except asyncio.CancelledError:
+                return
+
         if app_container.config.mdns_enabled:
             lan_ip = resolve_advertised_ip(app_container.config.preferred_interface)
             await asyncio.to_thread(
@@ -99,9 +114,14 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
             app_container.config.received_dir,
             app_container.mdns.active_hostname or "disabled",
         )
-        yield
-        await asyncio.to_thread(app_container.mdns.stop)
-        logger.info("DLD QuickDrop receiver shutting down")
+        watcher_task = asyncio.create_task(_mdns_ip_watcher())
+        try:
+            yield
+        finally:
+            watcher_task.cancel()
+            await asyncio.gather(watcher_task, return_exceptions=True)
+            await asyncio.to_thread(app_container.mdns.stop)
+            logger.info("DLD QuickDrop receiver shutting down")
 
     app = FastAPI(
         title="DLD QuickDrop",
@@ -136,6 +156,7 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
 
     app.include_router(routes_health.router)
     app.include_router(routes_pairing.router)
+    app.include_router(routes_pairing.pair_router)
     app.include_router(routes_devices.router)
     app.include_router(routes_transfer.router)
     app.include_router(routes_outbound.router)
@@ -152,6 +173,10 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
 
         @app.get("/setup", include_in_schema=False)
         def serve_setup() -> FileResponse:
+            return FileResponse(str(frontend_dir / "setup.html"))
+
+        @app.get("/pair", include_in_schema=False)
+        def serve_pair() -> FileResponse:
             return FileResponse(str(frontend_dir / "setup.html"))
 
         @app.get("/manifest.json", include_in_schema=False)

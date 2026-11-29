@@ -197,3 +197,115 @@ def test_concurrent_uploads(app_env: dict[str, Any], paired_device: dict[str, An
 
     assert all(s == 200 for s in statuses)
     assert len(list((received_dir / "Photos").glob("burst_*.png"))) == 10
+
+
+def test_upload_flexible_fields_octet_stream_missing_extension_and_unlimited_mode(
+    app_env: dict[str, Any], paired_device: dict[str, Any]
+) -> None:
+    client: TestClient = app_env["client"]
+    container = app_env["container"]
+    received_dir: Path = app_env["received_dir"]
+
+    heic_bytes = b"\x00\x00\x00\x18ftypheic" + (b"\x00" * 64)
+    mov_bytes = b"\x00\x00\x00\x14ftypqt  " + (b"M" * 64)
+    pdf_bytes = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
+    zip_bytes = b"PK\x03\x04" + (b"\x00" * 64)
+
+    # 1. Multipart using field name `files` + missing extensions + application/octet-stream + filename*
+    raw_body = (
+        b"--b123\r\n"
+        b'Content-Disposition: form-data; name="files"; filename="iphone_photo"\r\n'
+        b"Content-Type: application/octet-stream\r\n\r\n"
+        + heic_bytes
+        + b"\r\n--b123\r\n"
+        b'Content-Disposition: form-data; name="files"; filename="iphone_clip"\r\n'
+        b"Content-Type: application/octet-stream\r\n\r\n"
+        + mov_bytes
+        + b"\r\n--b123\r\n"
+        b"Content-Disposition: form-data; name=\"files\"; filename*=UTF-8''T%C3%A0i%20li%E1%BB%87u.pdf\r\n"
+        b"Content-Type: application/octet-stream\r\n\r\n"
+        + pdf_bytes
+        + b"\r\n--b123\r\n"
+        b'Content-Disposition: form-data; name="file"\r\n'
+        b"Content-Type: application/octet-stream\r\n\r\n"
+        + zip_bytes
+        + b"\r\n--b123--\r\n"
+    )
+    resp = client.post(
+        "/api/v1/upload",
+        headers={
+            **paired_device["auth_headers"],
+            "Content-Type": "multipart/form-data; boundary=b123",
+        },
+        content=raw_body,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["completed_files"] == 4
+    by_name = {f["stored_filename"]: f for f in body["files"]}
+
+    assert by_name["iphone_photo.heic"]["category"] == "photos"
+    assert (received_dir / "Photos" / "iphone_photo.heic").read_bytes() == heic_bytes
+
+    assert by_name["iphone_clip.mov"]["category"] == "videos"
+    assert (received_dir / "Videos" / "iphone_clip.mov").read_bytes() == mov_bytes
+
+    assert by_name["Tài liệu.pdf"]["category"] == "files"
+    assert (received_dir / "Files" / "Tài liệu.pdf").read_bytes() == pdf_bytes
+
+    zip_entry = next(f for f in body["files"] if f["stored_filename"].endswith(".zip"))
+    assert zip_entry["category"] == "files"
+    assert (received_dir / "Files" / zip_entry["stored_filename"]).read_bytes() == zip_bytes
+
+    # 2. Direct binary upload to /api/v1/upload without multipart or X-Filename
+    container.config.max_file_size_mb = 0  # Unlimited mode
+    raw_resp = client.post(
+        "/api/v1/upload",
+        headers={**paired_device["auth_headers"], "Content-Type": "video/quicktime"},
+        content=mov_bytes,
+    )
+    assert raw_resp.status_code == 200
+    raw_file = raw_resp.json()["files"][0]
+    assert raw_file["category"] == "videos"
+    assert raw_file["stored_filename"].endswith(".mov")
+    assert (received_dir / "Videos" / raw_file["stored_filename"]).read_bytes() == mov_bytes
+
+    # 3. Raw binary photo upload via /api/v1/upload with image/jpeg Content-Type (iOS Shortcuts File mode)
+    jpg_bytes = b"\xff\xd8\xff\xe0" + b"JPEGDATA" * 16
+    r_jpg = client.post(
+        "/api/v1/upload",
+        headers={**paired_device["auth_headers"], "Content-Type": "image/jpeg"},
+        content=jpg_bytes,
+    )
+    assert r_jpg.status_code == 200
+    jpg_rec = r_jpg.json()["files"][0]
+    assert jpg_rec["category"] == "photos"
+    assert jpg_rec["stored_filename"].endswith(".jpg")
+    assert (received_dir / "Photos" / jpg_rec["stored_filename"]).read_bytes() == jpg_bytes
+
+    # 4. Raw PNG bytes sent with generic form/urlencoded default header and no X-Filename -> magic-byte sniffed to .png
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"PNGDATA" * 16
+    r_png = client.post(
+        "/api/v1/upload",
+        headers={
+            **paired_device["auth_headers"],
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        content=png_bytes,
+    )
+    assert r_png.status_code == 200
+    png_rec = r_png.json()["files"][0]
+    assert png_rec["category"] == "photos"
+    assert png_rec["stored_filename"].endswith(".png")
+    assert (received_dir / "Photos" / png_rec["stored_filename"]).read_bytes() == png_bytes
+
+    # 5. Raw PDF via ?filename= query parameter fallback
+    r_pdf = client.post(
+        "/api/v1/upload?filename=Tai%20Lieu%20iOS.pdf",
+        headers={**paired_device["auth_headers"], "Content-Type": "application/octet-stream"},
+        content=pdf_bytes,
+    )
+    assert r_pdf.status_code == 200
+    pdf_rec = r_pdf.json()["files"][0]
+    assert pdf_rec["stored_filename"] == "Tai Lieu iOS.pdf"
+    assert (received_dir / "Files" / "Tai Lieu iOS.pdf").read_bytes() == pdf_bytes

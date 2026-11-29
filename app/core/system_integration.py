@@ -123,10 +123,12 @@ def configure_windows_firewall(port: int, allow_uac_prompt: bool = False) -> tup
 
     port = int(port)
     name = firewall_rule_name(port)
+    mdns_rule = "DLD QuickDrop mDNS Discovery (UDP 5353)"
     ps_cmd = (
-        f"$r='{name}'; "
-        f"Get-NetFirewallRule -DisplayName $r -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue; "
-        f"New-NetFirewallRule -DisplayName $r -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow -Profile Private | Out-Null"
+        f"$r='{name}'; $m='{mdns_rule}'; "
+        f"Get-NetFirewallRule -DisplayName $r,$m -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue; "
+        f"New-NetFirewallRule -DisplayName $r -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow -Profile Private | Out-Null; "
+        f"New-NetFirewallRule -DisplayName $m -Direction Inbound -Protocol UDP -LocalPort 5353 -Action Allow -Profile Private | Out-Null"
     )
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

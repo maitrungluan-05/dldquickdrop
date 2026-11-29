@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+import json
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from app.api.deps import AppContainer, get_client_ip, get_container, require_localhost_admin
+from app.api.deps import (
+    AppContainer,
+    _extract_bearer_token,
+    get_client_ip,
+    get_container,
+    require_localhost_admin,
+)
 from app.security.rate_limit import RateLimitExceeded
+from app.security.tokens import hash_token
 from app.services.pairing_service import PairingError
 
 router = APIRouter(prefix="/api/v1/pairing", tags=["pairing"])
+pair_router = APIRouter(prefix="/api/v1/pair", tags=["pairing"])
 
 
 class CreatePairingRequest(BaseModel):
@@ -88,3 +99,105 @@ def claim_pairing_session(
             status_code=exc.status_code,
             detail={"code": exc.code, "message": exc.message},
         ) from exc
+
+
+def _clean_url(url: str) -> str:
+    """Strip any stray whitespace/newlines and trailing slashes from generated URLs."""
+    return re.sub(r"\s+", "", (url or "").strip()).rstrip("/")
+
+
+def _resolve_authenticated_pair_device(
+    request: Request,
+    token: str | None,
+    container: AppContainer,
+) -> tuple[str, dict]:
+    """Authenticate a device via ?token= query param or Authorization Bearer header."""
+    raw_token = (token or "").strip()
+    if raw_token.lower().startswith("bearer "):
+        raw_token = raw_token[7:].strip()
+    if not raw_token:
+        raw_token = (_extract_bearer_token(request) or "").strip()
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "AUTH_MISSING", "message": "Missing device token."},
+        )
+
+    device = container.repo.get_device_by_token_hash(hash_token(raw_token))
+    if device is None:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "AUTH_INVALID", "message": "Invalid device token."},
+        )
+    if int(device["is_revoked"]) == 1:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "DEVICE_REVOKED", "message": "This device token has been revoked."},
+        )
+    if int(device["is_connected"]) == 0:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "DEVICE_DISCONNECTED", "message": "This device is currently disconnected."},
+        )
+
+    container.repo.touch_device_seen(device["id"], get_client_ip(request))
+    return raw_token, device
+
+
+@pair_router.get("/config.json")
+def download_pair_config_json(
+    request: Request,
+    token: str | None = Query(default=None),
+    use_ip: bool = Query(default=True),
+    container: AppContainer = Depends(get_container),
+) -> Response:
+    """Download compact config.json as text/plain defaulting to direct Windows LAN IPv4."""
+    raw_token, _device = _resolve_authenticated_pair_device(request, token, container)
+    ip_url = _clean_url(container.pairing_service.get_fallback_ip_url())
+    mdns_url = _clean_url(container.pairing_service.get_base_url())
+    if use_ip and "://127." not in ip_url:
+        primary_url = ip_url
+    else:
+        primary_url = mdns_url
+
+    payload = json.dumps(
+        {
+            "token": f"Bearer {raw_token}",
+            "url": primary_url,
+            "ip_url": ip_url,
+            "mdns_url": mdns_url,
+            "upload_url": f"{primary_url}/api/v1/upload",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+    return Response(
+        content=payload,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="config.json"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@pair_router.get("/lan-url")
+def get_pair_lan_url(
+    request: Request,
+    token: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> Response:
+    """Return the clean direct Windows LAN IPv4 base URL (http://<LAN_IP>:<port>) as plain text."""
+    _resolve_authenticated_pair_device(request, token, container)
+    ip_url = _clean_url(container.pairing_service.get_fallback_ip_url())
+    return Response(
+        content=ip_url.encode("utf-8"),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

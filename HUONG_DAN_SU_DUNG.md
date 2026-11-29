@@ -38,14 +38,20 @@ powershell -ExecutionPolicy Bypass -File .\scripts\run.ps1
 
 ## 3. Ghép nối iPhone lần đầu (Quét QR 1 lần duy nhất)
 
+## 3. Ghép nối iPhone Zero-Config 1 chạm (Không cần copy-paste thủ công)
+
 1. Đảm bảo **Dashboard** trên Windows hiển thị **Receiver Online**.
-2. Mở ứng dụng **Camera** trên iPhone và hướng vào **mã QR** trên Dashboard Windows.
-3. Chạm vào liên kết hiện lên để mở Safari (`/setup?code=...`), nhập tên thiết bị (ví dụ `iPhone của tôi`) rồi bấm **Complete Pairing**.
-4. Sau khi ghép nối thành công, trang `/setup` sẽ hiển thị sẵn:
-   - **Upload Endpoint:** `http://dld-quickdrop.local:8765/api/v1/upload` *(và Fallback LAN IP dự phòng nếu router chặn mDNS)*
-   - **Device Authorization Header:** `Bearer <your-device-token>` *(bấm **Show** hoặc **Copy**)*
-   - **Receive from PC Shortcut URL:** `http://dld-quickdrop.local:8765/api/v1/outbound/shortcut/pull`
-   - **ntfy Push Notification Topic Name:** *(hiện ra nếu PC đã bật thông báo đẩy)*
+2. Mở **Camera** trên iPhone và quét **mã QR** trên Dashboard Windows → mở Safari (`/setup?code=...`, hệ thống tự động ghép nối).
+3. Ngay trên trang web vừa mở, làm theo đúng 3 bước gọn nhẹ:
+   - **Bước 1 — Cài sẵn 2 Phím tắt iCloud (chỉ làm 1 lần đầu):**
+     - Phím tắt 1 (**DLD QuickDrop** — Gửi iPhone → PC): https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f
+     - Phím tắt 2 (**Nhận DLD QuickDrop** — Nhận PC → iPhone & Tự lưu cấu hình): https://www.icloud.com/shortcuts/ec8bb834639446908c85e6113285720d
+   - **Bước 2 — Bấm nút `⚡ Tự động lưu kết nối vào iPhone`:**
+     - Trình duyệt gửi trực tiếp link tải `/api/v1/pair/config.json?token=...` vào Phím tắt **Nhận DLD QuickDrop** (`shortcuts://run-shortcut?...`) để tải và lưu tự động file `config.json` chuẩn vào `iCloud Drive/Shortcuts/DLDQuickDrop/config.json` (không bị đổi thành `.txt`, không cần thao tác thủ công ở app Tệp).
+     - *(Dự phòng)* Có nút phụ **`📥 Tải thủ công config.json`** ngay bên dưới nếu bạn muốn tải rời file `.json`.
+   - **Bước 3 — Dùng ngay:** chọn nhiều ảnh, video hoặc tài liệu trên iPhone → bấm **Chia sẻ** → chọn **DLD QuickDrop** để gửi sang PC; hoặc chạy **Nhận DLD QuickDrop** để tải file từ PC về thư viện Ảnh.
+
+*(Phần **Chi tiết kỹ thuật & Copy thủ công (Dự phòng)** vẫn có sẵn dạng thu gọn ở cuối trang ghép nối `/setup` hoặc `/pair` nếu bạn cần xem Token/URL chi tiết.)*
 
 ---
 
@@ -57,17 +63,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\run.ps1
   - **Original Quality:** Giữ nguyên gốc 100% từng byte.
   - **Optimized HD (Save MB):** Nén thông minh kiểu Zalo (giảm ~65–75% dung lượng ảnh lớn, tự động xoay đúng chiều EXIF; video, PDF, ZIP và tài liệu vẫn giữ nguyên gốc).
 
-### Cách 1: Dùng Apple Shortcuts (Gửi từ Bảng chia sẻ Ảnh / Tệp)
-1. Mở ứng dụng **Shortcuts (Phím tắt)** trên iPhone → bấm **+** → đặt tên **DLD QuickDrop**.
-2. Bấm biểu tượng chữ **(i)** ở dưới cùng → bật **Show in Share Sheet (Hiển thị trong Bảng chia sẻ)**, chọn nhận **Images, Media, Files** (hoặc *Any*).
-3. Thêm hành động **Repeat with Each (Lặp lại với mỗi mục)** với đầu vào là **Shortcut Input**.
-4. Bên trong vòng lặp, thêm **Get Contents of URL (Lấy nội dung của URL)**:
-   - **URL:** `http://dld-quickdrop.local:8765/api/v1/upload` *(có thể thêm `?quality_mode=optimized` ở cuối nếu muốn luôn ép nén HD)*
-   - **Method:** `POST`
-   - **Headers:** Key = `Authorization`, Value = `Bearer <your-device-token>`
-   - **Request Body:** `Form` → Thêm trường kiểu **File**, Key = `file`, Value = **Repeat Item**
-5. Sau *End Repeat*, thêm **Show Notification** (ví dụ: `"Đã gửi sang PC"`).
-6. **Cách dùng:** Vào Ảnh / Tệp → chọn nhiều ảnh/video → bấm nút **Chia sẻ (Share)** → chọn **DLD QuickDrop**.
+### Cách 1: Dùng Phím tắt iCloud `DLD QuickDrop` (Khuyên dùng)
+1. Đã cài ở Bước 1 từ link https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f và đã chạy **⚡ Tự động lưu kết nối vào iPhone**.
+2. Vào Ảnh / Tệp → chọn nhiều ảnh/video → bấm nút **Chia sẻ (Share)** → chọn **DLD QuickDrop**.
+
+*(Tùy chọn tạo thủ công dự phòng: tạo Shortcut bật **Show in Share Sheet** → **Repeat with Each** → **Get Contents of URL** `POST http://dld-quickdrop.local:8765/api/v1/upload`, Header `Authorization: Bearer <your-device-token>`, Form File `file` = `Repeat Item`.)*
 
 ### Cách 2: Dùng Safari Web App (Không cần cài app)
 - Mở Safari trên iPhone vào `http://dld-quickdrop.local:8765/`.

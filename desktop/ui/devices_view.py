@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.api.deps import AppContainer
+from app.core.i18n import normalize_language, tr
 from desktop.ui.formatters import format_timestamp
 
 
@@ -36,27 +37,24 @@ class DevicesView(QWidget):
         top_lay.setContentsMargins(16, 14, 16, 14)
 
         title_col = QVBoxLayout()
-        title = QLabel("Paired Devices")
-        title.setProperty("class", "cardTitle")
-        sub = QLabel("Only paired devices with a valid token can upload files to this PC.")
-        sub.setProperty("class", "muted")
-        title_col.addWidget(title)
-        title_col.addWidget(sub)
+        self.title_lbl = QLabel()
+        self.title_lbl.setProperty("class", "cardTitle")
+        self.sub_lbl = QLabel()
+        self.sub_lbl.setProperty("class", "muted")
+        title_col.addWidget(self.title_lbl)
+        title_col.addWidget(self.sub_lbl)
 
-        revoke_qr_btn = QPushButton("Invalidate Active QR Codes")
-        revoke_qr_btn.clicked.connect(self._revoke_qr_codes)
-        refresh_btn = QPushButton("Refresh")
-        refresh_btn.clicked.connect(self.refresh)
+        self.revoke_qr_btn = QPushButton()
+        self.revoke_qr_btn.clicked.connect(self._revoke_qr_codes)
+        self.refresh_btn = QPushButton()
+        self.refresh_btn.clicked.connect(self.refresh)
 
         top_lay.addLayout(title_col, 1)
-        top_lay.addWidget(revoke_qr_btn)
-        top_lay.addWidget(refresh_btn)
+        top_lay.addWidget(self.revoke_qr_btn)
+        top_lay.addWidget(self.refresh_btn)
         root.addWidget(top_card)
 
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(
-            ["Device Name", "Type", "Last IP", "Status", "Last Seen", "Actions"]
-        )
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -68,19 +66,41 @@ class DevicesView(QWidget):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
 
         root.addWidget(self.table, 1)
+        self.retranslate_ui(self.container.config.language)
+
+    def _lang(self) -> str:
+        return normalize_language(self.container.config.language)
+
+    def retranslate_ui(self, lang: str) -> None:
+        code = normalize_language(lang)
+        self.title_lbl.setText(tr(code, "dev.title"))
+        self.sub_lbl.setText(tr(code, "dev.sub"))
+        self.revoke_qr_btn.setText(tr(code, "dev.btn.revoke_qr"))
+        self.refresh_btn.setText(tr(code, "common.refresh"))
+        self.table.setHorizontalHeaderLabels(
+            [
+                tr(code, "dev.table.col.name"),
+                tr(code, "dev.table.col.type"),
+                tr(code, "dev.table.col.ip"),
+                tr(code, "dev.table.col.status"),
+                tr(code, "dev.table.col.last_seen"),
+                tr(code, "dev.table.col.actions"),
+            ]
+        )
         self.refresh()
 
     def refresh(self) -> None:
+        lang = self._lang()
         devices = self.container.repo.list_devices()
         self.table.setRowCount(len(devices))
 
         for row_idx, dev in enumerate(devices):
             if int(dev["is_revoked"]) == 1:
-                status_text = "Revoked"
+                status_text = tr(lang, "dev.status.revoked")
             elif int(dev["is_connected"]) == 1:
-                status_text = "Connected"
+                status_text = tr(lang, "dev.status.connected")
             else:
-                status_text = "Disconnected"
+                status_text = tr(lang, "dev.status.disconnected")
 
             self.table.setItem(row_idx, 0, QTableWidgetItem(dev["name"]))
             self.table.setItem(row_idx, 1, QTableWidgetItem(dev["device_type"]))
@@ -96,27 +116,27 @@ class DevicesView(QWidget):
 
             if int(dev["is_revoked"]) == 0:
                 if int(dev["is_connected"]) == 1:
-                    disc_btn = QPushButton("Disconnect")
+                    disc_btn = QPushButton(tr(lang, "dev.btn.disconnect"))
                     disc_btn.clicked.connect(
                         lambda _c=False, did=dev["id"]: self._set_connected(did, False)
                     )
                     act_lay.addWidget(disc_btn)
                 else:
-                    reconn_btn = QPushButton("Reconnect")
+                    reconn_btn = QPushButton(tr(lang, "dev.btn.reconnect"))
                     reconn_btn.setProperty("class", "primaryBtn")
                     reconn_btn.clicked.connect(
                         lambda _c=False, did=dev["id"]: self._set_connected(did, True)
                     )
                     act_lay.addWidget(reconn_btn)
 
-                rev_btn = QPushButton("Revoke")
+                rev_btn = QPushButton(tr(lang, "dev.btn.revoke"))
                 rev_btn.setProperty("class", "dangerBtn")
                 rev_btn.clicked.connect(
                     lambda _c=False, did=dev["id"], nm=dev["name"]: self._revoke_device(did, nm)
                 )
                 act_lay.addWidget(rev_btn)
             else:
-                lbl = QLabel("Permanent")
+                lbl = QLabel(tr(lang, "dev.status.permanent"))
                 lbl.setProperty("class", "muted")
                 act_lay.addWidget(lbl)
 
@@ -127,10 +147,11 @@ class DevicesView(QWidget):
         self.refresh()
 
     def _revoke_device(self, device_id: str, name: str) -> None:
+        lang = self._lang()
         reply = QMessageBox.question(
             self,
-            "Revoke Device",
-            f"Permanently revoke '{name}'? It will need to scan a new QR code to send files again.",
+            tr(lang, "dev.confirm_revoke.title"),
+            tr(lang, "dev.confirm_revoke.body", name=name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes:
@@ -138,9 +159,10 @@ class DevicesView(QWidget):
             self.refresh()
 
     def _revoke_qr_codes(self) -> None:
+        lang = self._lang()
         count = self.container.pairing_service.revoke_all_sessions()
         QMessageBox.information(
             self,
-            "Pairing Sessions Cleared",
-            f"Invalidated {count} active pairing QR session(s).",
+            tr(lang, "dev.msg.qr_revoked.title"),
+            tr(lang, "dev.msg.qr_revoked.body", count=count),
         )

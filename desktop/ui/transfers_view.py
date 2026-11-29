@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.api.deps import AppContainer
+from app.core.i18n import normalize_language, tr, tr_category, tr_status
 from app.services.outbound_service import OutboundError
 from desktop.ui.formatters import format_bytes, format_speed, format_timestamp
 
@@ -46,10 +47,10 @@ class TransfersView(QWidget):
         self.active_layout = QVBoxLayout(self.active_card)
         self.active_layout.setContentsMargins(16, 14, 16, 14)
         self.active_layout.setSpacing(8)
-        active_title = QLabel("Live Transfers")
-        active_title.setProperty("class", "cardTitle")
-        self.active_layout.addWidget(active_title)
-        self.active_empty_label = QLabel("No active transfers right now.")
+        self.active_title = QLabel()
+        self.active_title.setProperty("class", "cardTitle")
+        self.active_layout.addWidget(self.active_title)
+        self.active_empty_label = QLabel()
         self.active_empty_label.setProperty("class", "muted")
         self.active_layout.addWidget(self.active_empty_label)
         root.addWidget(self.active_card)
@@ -62,47 +63,43 @@ class TransfersView(QWidget):
         tb.setSpacing(10)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search filename...")
         self.search_input.textChanged.connect(self.refresh_history)
 
         self.dir_combo = QComboBox()
-        self.dir_combo.addItem("All Directions", "all")
-        self.dir_combo.addItem("iPhone → PC", "iphone_to_pc")
-        self.dir_combo.addItem("PC → iPhone", "pc_to_iphone")
+        self.dir_combo.addItem("", "all")
+        self.dir_combo.addItem("", "iphone_to_pc")
+        self.dir_combo.addItem("", "pc_to_iphone")
         self.dir_combo.currentIndexChanged.connect(self.refresh_history)
 
         self.cat_combo = QComboBox()
-        self.cat_combo.addItem("All Categories", "all")
-        self.cat_combo.addItem("Photos", "photos")
-        self.cat_combo.addItem("Videos", "videos")
-        self.cat_combo.addItem("Files", "files")
+        self.cat_combo.addItem("", "all")
+        self.cat_combo.addItem("", "photos")
+        self.cat_combo.addItem("", "videos")
+        self.cat_combo.addItem("", "files")
         self.cat_combo.currentIndexChanged.connect(self.refresh_history)
 
         self.status_combo = QComboBox()
-        self.status_combo.addItem("All Statuses", "all")
-        self.status_combo.addItem("Pending", "pending")
-        self.status_combo.addItem("Accepted", "accepted")
-        self.status_combo.addItem("Completed", "completed")
-        self.status_combo.addItem("Failed", "failed")
-        self.status_combo.addItem("Cancelled", "cancelled")
-        self.status_combo.addItem("Declined", "declined")
+        self.status_combo.addItem("", "all")
+        self.status_combo.addItem("", "pending")
+        self.status_combo.addItem("", "accepted")
+        self.status_combo.addItem("", "completed")
+        self.status_combo.addItem("", "failed")
+        self.status_combo.addItem("", "cancelled")
+        self.status_combo.addItem("", "declined")
         self.status_combo.currentIndexChanged.connect(self.refresh_history)
 
-        refresh_btn = QPushButton("Refresh")
-        refresh_btn.clicked.connect(self.refresh_history)
+        self.refresh_btn = QPushButton()
+        self.refresh_btn.clicked.connect(self.refresh_history)
 
         tb.addWidget(self.search_input, 1)
         tb.addWidget(self.dir_combo)
         tb.addWidget(self.cat_combo)
         tb.addWidget(self.status_combo)
-        tb.addWidget(refresh_btn)
+        tb.addWidget(self.refresh_btn)
         root.addWidget(toolbar_card)
 
         # History Table
         self.table = QTableWidget(0, 9)
-        self.table.setHorizontalHeaderLabels(
-            ["File", "Direction", "Quality / Size", "Speed", "Status", "Device", "Time", "Type", "Actions"]
-        )
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -115,6 +112,55 @@ class TransfersView(QWidget):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
 
         root.addWidget(self.table, 1)
+        self.retranslate_ui(self.container.config.language)
+
+    def _lang(self) -> str:
+        return normalize_language(self.container.config.language)
+
+    def retranslate_ui(self, lang: str) -> None:
+        code = normalize_language(lang)
+        self.active_title.setText(tr(code, "xfer.active.title"))
+        self.active_empty_label.setText(tr(code, "xfer.active.empty"))
+        self.search_input.setPlaceholderText(tr(code, "xfer.filter.search"))
+
+        for combo, keys in (
+            (self.dir_combo, ["xfer.filter.dir.all", "xfer.filter.dir.in", "xfer.filter.dir.out"]),
+            (
+                self.cat_combo,
+                ["xfer.filter.cat.all", "xfer.filter.cat.photos", "xfer.filter.cat.videos", "xfer.filter.cat.files"],
+            ),
+            (
+                self.status_combo,
+                [
+                    "xfer.filter.status.all",
+                    "xfer.filter.status.pending",
+                    "xfer.filter.status.accepted",
+                    "xfer.filter.status.completed",
+                    "xfer.filter.status.failed",
+                    "xfer.filter.status.cancelled",
+                    "xfer.filter.status.declined",
+                ],
+            ),
+        ):
+            combo.blockSignals(True)
+            for idx, key in enumerate(keys):
+                combo.setItemText(idx, tr(code, key))
+            combo.blockSignals(False)
+
+        self.refresh_btn.setText(tr(code, "common.refresh"))
+        self.table.setHorizontalHeaderLabels(
+            [
+                tr(code, "xfer.table.col.file"),
+                tr(code, "xfer.table.col.dir"),
+                tr(code, "xfer.table.col.size"),
+                tr(code, "xfer.table.col.speed"),
+                tr(code, "xfer.table.col.status"),
+                tr(code, "xfer.table.col.device"),
+                tr(code, "xfer.table.col.time"),
+                tr(code, "xfer.table.col.type"),
+                tr(code, "xfer.table.col.actions"),
+            ]
+        )
         self.refresh_history()
 
     def on_transfer_progress(self, data: dict) -> None:
@@ -128,7 +174,7 @@ class TransfersView(QWidget):
             lay = QVBoxLayout(row)
             lay.setContentsMargins(10, 8, 10, 8)
             lay.setSpacing(4)
-            info = QLabel(f"{data.get('filename', 'file')} — starting...")
+            info = QLabel(tr(self._lang(), "xfer.active.starting", name=data.get("filename", "file")))
             info.setStyleSheet("background: transparent; font-weight: 600;")
             bar = QProgressBar()
             bar.setRange(0, 100)
@@ -143,7 +189,7 @@ class TransfersView(QWidget):
         transferred = int(data.get("bytes_sent" if is_outbound else "bytes_received", 0))
         total = data.get("total_bytes") if is_outbound else data.get("total_bytes_hint")
         speed = float(data.get("speed_bps", 0.0))
-        prefix = "Sending" if is_outbound else "Receiving"
+        prefix = tr(self._lang(), "xfer.active.sending" if is_outbound else "xfer.active.receiving")
         if total and total > 0:
             pct = min(99, int((transferred / total) * 100))
             bar.setRange(0, 100)
@@ -173,6 +219,7 @@ class TransfersView(QWidget):
         self.refresh_history()
 
     def refresh_history(self) -> None:
+        lang = self._lang()
         q = self.search_input.text().strip()
         direction = self.dir_combo.currentData() or "all"
         cat = self.cat_combo.currentData() or "all"
@@ -204,16 +251,17 @@ class TransfersView(QWidget):
                 pct = int(round(ratio * 100))
                 size_str = f"HD: {format_bytes(orig_b)} → {format_bytes(final_b)} (-{pct}%)"
             else:
-                size_str = f"{'HD' if item.get('quality_mode') == 'optimized' else 'Orig'}: {format_bytes(final_b)}"
+                q_tag = "HD" if item.get("quality_mode") == "optimized" else tr(lang, "qual.original")
+                size_str = f"{q_tag}: {format_bytes(final_b)}"
 
             self.table.setItem(row_idx, 0, name_item)
             self.table.setItem(row_idx, 1, QTableWidgetItem(dir_label))
             self.table.setItem(row_idx, 2, QTableWidgetItem(size_str))
             self.table.setItem(row_idx, 3, QTableWidgetItem(format_speed(item["transfer_speed_bps"])))
-            self.table.setItem(row_idx, 4, QTableWidgetItem(item["status"].capitalize()))
+            self.table.setItem(row_idx, 4, QTableWidgetItem(tr_status(lang, item["status"])))
             self.table.setItem(row_idx, 5, QTableWidgetItem(item.get("device_name") or "—"))
             self.table.setItem(row_idx, 6, QTableWidgetItem(format_timestamp(item["received_at"])))
-            self.table.setItem(row_idx, 7, QTableWidgetItem(item["category"].capitalize()))
+            self.table.setItem(row_idx, 7, QTableWidgetItem(tr_category(lang, item["category"])))
 
             actions_widget = QWidget()
             actions_widget.setStyleSheet("background: transparent;")
@@ -226,20 +274,20 @@ class TransfersView(QWidget):
                 "accepted",
                 "transferring",
             ):
-                cancel_btn = QPushButton("Cancel")
+                cancel_btn = QPushButton(tr(lang, "common.cancel"))
                 cancel_btn.setProperty("class", "dangerBtn")
                 cancel_btn.clicked.connect(
                     lambda _c=False, tid=item["transfer_id"]: self._cancel_outbound(tid)
                 )
                 act_lay.addWidget(cancel_btn)
             else:
-                open_btn = QPushButton("Folder")
+                open_btn = QPushButton(tr(lang, "xfer.btn.folder"))
                 open_btn.clicked.connect(
                     lambda _checked=False, p=item["storage_path"]: self._open_folder(p)
                 )
                 act_lay.addWidget(open_btn)
                 if item.get("direction") != "pc_to_iphone":
-                    del_btn = QPushButton("Delete")
+                    del_btn = QPushButton(tr(lang, "common.delete"))
                     del_btn.setProperty("class", "dangerBtn")
                     del_btn.clicked.connect(
                         lambda _checked=False, fid=item["id"], fn=item["stored_filename"]: self._delete_file(fid, fn)
@@ -251,7 +299,7 @@ class TransfersView(QWidget):
         try:
             self.container.outbound_service.cancel_transfer(transfer_id)
         except OutboundError as exc:
-            QMessageBox.warning(self, "Cancel Transfer", exc.message)
+            QMessageBox.warning(self, tr(self._lang(), "xfer.msg.cancel_title"), exc.message)
         self.refresh_history()
 
     def _open_folder(self, storage_path: str) -> None:
@@ -265,10 +313,11 @@ class TransfersView(QWidget):
                 subprocess.Popen(["explorer", str(self.container.file_manager.save_dir)])
 
     def _delete_file(self, file_id: str, filename: str) -> None:
+        lang = self._lang()
         reply = QMessageBox.question(
             self,
-            "Delete File",
-            f"Delete '{filename}' from disk and remove from history?",
+            tr(lang, "xfer.confirm_delete.title"),
+            tr(lang, "xfer.confirm_delete.body", filename=filename),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:

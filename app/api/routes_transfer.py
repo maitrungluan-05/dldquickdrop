@@ -32,10 +32,10 @@ async def upload_multipart(
     device: dict = Depends(require_device_auth),
     container: AppContainer = Depends(get_container),
 ) -> dict:
-    """Streaming multipart/form-data upload supporting 1 or multiple files."""
+    """Streaming upload supporting multipart/form-data (1 or many files) and raw file fallback."""
     client_ip = get_client_ip(request)
     try:
-        container.rate_limiter.check("upload", client_ip, max_requests=120, window_seconds=60)
+        container.rate_limiter.check("upload", client_ip, max_requests=1000, window_seconds=60)
     except RateLimitExceeded as exc:
         raise HTTPException(
             status_code=429,
@@ -46,11 +46,19 @@ async def upload_multipart(
             },
         ) from exc
 
+    content_type = request.headers.get("content-type", "").lower()
     try:
-        return await container.transfer_service.handle_multipart_upload(
+        if "multipart/form-data" in content_type:
+            return await container.transfer_service.handle_multipart_upload(
+                request=request,
+                device=device,
+                client_ip=client_ip,
+            )
+        return await container.transfer_service.handle_raw_upload(
             request=request,
             device=device,
             client_ip=client_ip,
+            require_filename_header=False,
         )
     except TransferError as exc:
         raise HTTPException(
@@ -68,7 +76,7 @@ async def upload_raw_stream(
     """Streaming raw binary upload (ideal for iOS Shortcuts Request Body: File on large videos)."""
     client_ip = get_client_ip(request)
     try:
-        container.rate_limiter.check("upload", client_ip, max_requests=120, window_seconds=60)
+        container.rate_limiter.check("upload", client_ip, max_requests=1000, window_seconds=60)
     except RateLimitExceeded as exc:
         raise HTTPException(
             status_code=429,
@@ -84,6 +92,7 @@ async def upload_raw_stream(
             request=request,
             device=device,
             client_ip=client_ip,
+            require_filename_header=False,
         )
     except TransferError as exc:
         raise HTTPException(

@@ -120,7 +120,7 @@ class OutboundService:
                     raise OutboundError(exc.code, exc.message, status_code=exc.status_code) from exc
 
                 orig_size = src.stat().st_size
-                if orig_size > self.config.max_file_size_bytes:
+                if self.config.max_file_size_bytes > 0 and orig_size > self.config.max_file_size_bytes:
                     raise OutboundError(
                         "FILE_TOO_LARGE",
                         f"File '{src.name}' exceeds max limit ({self.config.max_file_size_mb} MB).",

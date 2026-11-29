@@ -76,12 +76,16 @@ class MDNSBroadcaster:
                 self._last_error = f"Invalid LAN IPv4 for mDNS ({ip}): {exc}"
                 return False
 
+            zc: Zeroconf | None = None
             try:
-                zc = Zeroconf(ip_version=IPVersion.V4Only)
-            except Exception as exc:
-                self._last_error = str(exc)
-                logger.warning("mDNS initialization skipped (%s)", exc)
-                return False
+                zc = Zeroconf(interfaces=[ip], ip_version=IPVersion.V4Only)
+            except Exception:
+                try:
+                    zc = Zeroconf(ip_version=IPVersion.V4Only)
+                except Exception as exc:
+                    self._last_error = str(exc)
+                    logger.warning("mDNS initialization skipped (%s)", exc)
+                    return False
 
             registered = False
             for idx in range(1, 11):
@@ -104,9 +108,14 @@ class MDNSBroadcaster:
                         b"path": b"/",
                     },
                     server=fqdn,
+                    host_ttl=120,
+                    other_ttl=120,
                 )
                 try:
-                    zc.register_service(info)
+                    try:
+                        zc.register_service(info, cooperating_responders=True)
+                    except TypeError:
+                        zc.register_service(info)
                     self._zeroconf = zc
                     self._service_info = info
                     self._active_hostname = f"{label}.local"

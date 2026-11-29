@@ -40,7 +40,7 @@ def test_mdns_broadcaster_live_and_conflict_fallback(monkeypatch) -> None:
         def __init__(self, **_kwargs) -> None:
             pass
 
-        def register_service(self, info) -> None:
+        def register_service(self, info, **_kwargs) -> None:
             attempts.append(info.server)
             if len(attempts) == 1:
                 raise NonUniqueNameException()
@@ -57,6 +57,37 @@ def test_mdns_broadcaster_live_and_conflict_fallback(monkeypatch) -> None:
     assert b2.active_hostname == "dld-quickdrop-2.local"
     assert attempts == ["dld-quickdrop.local.", "dld-quickdrop-2.local."]
     b2.stop()
+
+
+def test_mdns_update_skips_unchanged_and_rebinds_on_ip_change(monkeypatch) -> None:
+    registrations: list[tuple[str, list[bytes]]] = []
+
+    class _FakeZeroconf:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        def register_service(self, info, **_kwargs) -> None:
+            registrations.append((info.server, list(info.addresses)))
+
+        def unregister_service(self, _info) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr("app.core.mdns.Zeroconf", _FakeZeroconf)
+    b = MDNSBroadcaster("dld-quickdrop")
+    assert b.start("192.0.2.10", 8765) is True
+    assert len(registrations) == 1
+
+    # Calling update with identical IP/port/hostname must be a no-op
+    assert b.update("192.0.2.10", 8765, base_hostname="dld-quickdrop") is True
+    assert len(registrations) == 1
+
+    # Changing LAN IP must re-register immediately
+    assert b.update("192.0.2.99", 8765, base_hostname="dld-quickdrop") is True
+    assert len(registrations) == 2
+    b.stop()
 
 
 def test_pairing_prefers_mdns_local_with_ip_fallback(app_env: dict[str, Any]) -> None:

@@ -186,3 +186,70 @@ def test_paired_device_survives_full_server_restart(tmp_path: Path, monkeypatch)
         assert up.status_code == 200
         assert (received_dir / "Files" / "after_reboot.txt").read_bytes() == b"still paired!"
 
+
+def test_download_pair_config_json_endpoint(
+    app_env: dict[str, Any], paired_device: dict[str, Any]
+) -> None:
+    client: TestClient = app_env["client"]
+    admin_headers = app_env["admin_headers"]
+    container = app_env["container"]
+
+    # Missing/invalid token rejected on both config.json and lan-url
+    assert client.get("/api/v1/pair/config.json").status_code == 401
+    assert client.get("/api/v1/pair/config.json?token=dld_invalidtoken123").status_code == 401
+    assert client.get("/api/v1/pair/lan-url").status_code == 401
+    assert client.get("/api/v1/pair/lan-url?token=dld_invalidtoken123").status_code == 401
+
+    # Simulate active mDNS so we can verify both default LAN IPv4 (use_ip=true) and mDNS (?use_ip=false)
+    container.config.mdns_enabled = True
+    container.mdns._active_hostname = "dld-quickdrop.local"
+    container.mdns._zeroconf = object()
+    container.mdns._service_info = object()
+    try:
+        # Valid ?token=<device_token> and ?token=Bearer <device_token>
+        for tok_param in (
+            paired_device["device_token"],
+            f"Bearer {paired_device['device_token']}",
+        ):
+            resp = client.get(f"/api/v1/pair/config.json?token={tok_param}")
+            assert resp.status_code == 200
+            assert resp.headers["content-type"] == "text/plain; charset=utf-8"
+            assert resp.headers["content-disposition"] == 'attachment; filename="config.json"'
+            assert resp.headers["x-content-type-options"] == "nosniff"
+            assert "\n" not in resp.text and "\r" not in resp.text
+            assert resp.text.startswith('{"token":"Bearer dld_')
+            data = resp.json()
+            assert data["token"] == f"Bearer {paired_device['device_token']}"
+            assert data["url"].startswith("http://") and not data["url"].endswith("/")
+            assert data["ip_url"].startswith("http://") and not data["ip_url"].endswith("/")
+            assert data["mdns_url"] == f"http://dld-quickdrop.local:{container.config.port}"
+            assert data["upload_url"] == f"{data['url']}/api/v1/upload"
+            if "://127." not in data["ip_url"]:
+                assert data["url"] == data["ip_url"]
+
+            # Explicit ?use_ip=false prefers .local URL
+            resp_mdns = client.get(f"/api/v1/pair/config.json?token={tok_param}&use_ip=false")
+            assert resp_mdns.status_code == 200
+            assert resp_mdns.json()["url"] == f"http://dld-quickdrop.local:{container.config.port}"
+
+            # /api/v1/pair/lan-url returns pure clean LAN IPv4 URL as plain text
+            lan_resp = client.get(f"/api/v1/pair/lan-url?token={tok_param}")
+            assert lan_resp.status_code == 200
+            assert lan_resp.headers["content-type"] == "text/plain; charset=utf-8"
+            assert lan_resp.text == data["ip_url"]
+            assert not lan_resp.text.endswith("/") and "\n" not in lan_resp.text
+    finally:
+        container.mdns._zeroconf = None
+        container.mdns._service_info = None
+        container.mdns._active_hostname = None
+
+    # Revoked token rejected
+    assert (
+        client.post(
+            f"/api/v1/devices/{paired_device['device_id']}/revoke",
+            headers=admin_headers,
+        ).status_code
+        == 200
+    )
+    assert client.get(f"/api/v1/pair/config.json?token={paired_device['device_token']}").status_code == 401
+

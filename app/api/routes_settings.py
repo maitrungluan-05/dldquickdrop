@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -29,8 +30,8 @@ class SettingsUpdate(BaseModel):
     save_directory: str | None = None
     photos_directory: str | None = None
     port: int | None = Field(default=None, ge=1024, le=65535)
-    max_file_size_mb: int | None = Field(default=None, ge=10, le=20480)
-    max_concurrent_uploads: int | None = Field(default=None, ge=1, le=8)
+    max_file_size_mb: int | None = Field(default=None, ge=0, le=102400)
+    max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)
     pairing_ttl_seconds: int | None = Field(default=None, ge=60, le=1800)
     auto_start: bool | None = None
     start_minimized: bool | None = None
@@ -44,6 +45,7 @@ class SettingsUpdate(BaseModel):
     default_quality_mode: str | None = Field(default=None)
     compression_max_edge: int | None = Field(default=None, ge=1280, le=4096)
     compression_jpeg_quality: int | None = Field(default=None, ge=60, le=95)
+    language: Literal["vi", "en"] | None = None
 
 
 class AutoStartRequest(BaseModel):
@@ -156,6 +158,8 @@ def update_settings(
         updates["compression_max_edge"] = str(body.compression_max_edge)
     if body.compression_jpeg_quality is not None:
         updates["compression_jpeg_quality"] = str(body.compression_jpeg_quality)
+    if body.language is not None:
+        updates["language"] = body.language
 
     if updates:
         container.config.apply_settings_dict(updates)

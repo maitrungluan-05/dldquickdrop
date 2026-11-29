@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import socket
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +26,15 @@ def test_webapp_and_pwa_assets_served(app_env: dict[str, Any]) -> None:
     for path, expected_sub in [
         ("/", "DLD QuickDrop"),
         ("/setup", "Pair This iPhone"),
+        ("/pair", "725a987f70404d0c88237c4c6081879f"),
+        ("/pair", "ec8bb834639446908c85e6113285720d"),
+        ("/pair", "iCloud Drive/Shortcuts/DLDQuickDrop/config.json"),
+        ("/pair", "lang-toggle-btn"),
         ("/manifest.json", '"short_name"'),
-        ("/sw.js", "CACHE_NAME"),
+        ("/sw.js", "dld-quickdrop-shell-v12"),
         ("/static/css/styles.css", "#0B1120"),
+        ("/static/js/i18n.js", "Tự động lưu kết nối vào iPhone"),
+        ("/static/js/i18n.js", "Auto-Save Connection to iPhone"),
         ("/static/js/api.js", "downloadFileWithProgress"),
         ("/static/js/app.js", "fetchOutboundTransfers"),
         ("/static/js/setup.js", "/api/v1/pairing/claim"),
@@ -44,6 +52,7 @@ def test_mobile_webapp_playwright_e2e(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setenv("DLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("DLD_RECEIVED_DIR", str(tmp_path / "received"))
     monkeypatch.setenv("DLD_LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("DLD_DISABLE_MDNS", "1")
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -56,7 +65,14 @@ def test_mobile_webapp_playwright_e2e(tmp_path: Path, monkeypatch: pytest.Monkey
     app = create_app(container)
 
     uv_server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, access_log=False)
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_config=None,
+            access_log=False,
+            timeout_graceful_shutdown=1,
+        )
     )
     thread = threading.Thread(target=uv_server.run, daemon=True)
     thread.start()
@@ -88,6 +104,7 @@ def test_mobile_webapp_playwright_e2e(tmp_path: Path, monkeypatch: pytest.Monkey
             browser = p.chromium.launch(headless=True)
             context = browser.new_context(
                 viewport={"width": 390, "height": 844},
+                locale="en-US",
                 accept_downloads=True,
             )
             page = context.new_page()
@@ -96,6 +113,57 @@ def test_mobile_webapp_playwright_e2e(tmp_path: Path, monkeypatch: pytest.Monkey
             page.goto(f"{base_url}/setup?code={sess['code']}", wait_until="networkidle")
             page.wait_for_selector("#paired-card:not(.hidden)", timeout=5000)
             assert "?code=" not in page.url
+
+            # Default en-US auto-detects English & has zero horizontal overflow
+            assert "🇺🇸 EN" in page.inner_text("#lang-toggle-btn")
+            assert "Auto-Save Connection to iPhone" in page.inner_text("#auto-save-shortcut-btn")
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+
+            # Toggle to Vietnamese -> verify full translation, localStorage persistence, and 390px responsiveness
+            page.click("#lang-toggle-btn")
+            assert "🇻🇳 VI" in page.inner_text("#lang-toggle-btn")
+            assert "Tự động lưu kết nối vào iPhone" in page.inner_text("#auto-save-shortcut-btn")
+            assert "Tải thủ công config.json" in page.inner_text("#download-config-json-btn")
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+            assert page.evaluate("() => localStorage.getItem('dld_quickdrop_lang')") == "vi"
+
+            page.reload(wait_until="networkidle")
+            page.wait_for_selector("#paired-card:not(.hidden)", timeout=5000)
+            assert "🇻🇳 VI" in page.inner_text("#lang-toggle-btn")
+            assert "Tự động lưu kết nối vào iPhone" in page.inner_text("#auto-save-shortcut-btn")
+
+            # Switch back to English before running uploader/receiver assertions
+            page.click("#lang-toggle-btn")
+            assert "🇺🇸 EN" in page.inner_text("#lang-toggle-btn")
+
+            # Verify 1-tap Zero-Config iCloud Shortcut links and shortcuts:// URL passing config.json API URL
+            send_href = page.get_attribute("#install-send-shortcut-btn", "href")
+            recv_href = page.get_attribute("#install-receive-shortcut-btn", "href")
+            assert send_href == "https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f"
+            assert recv_href == "https://www.icloud.com/shortcuts/ec8bb834639446908c85e6113285720d"
+
+            auto_href = page.get_attribute("#auto-save-shortcut-btn", "href") or ""
+            assert auto_href.startswith(
+                "shortcuts://run-shortcut?name=Nh%E1%BA%ADn%20DLD%20QuickDrop&input=text&text="
+            )
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(auto_href).query)
+            passed_cfg = json.loads(qs["text"][0])
+            assert passed_cfg["token"].startswith("Bearer dld_")
+            assert passed_cfg["url"].startswith("http://") and not passed_cfg["url"].endswith("/")
+            assert passed_cfg["upload_url"] == f"{passed_cfg['url']}/api/v1/upload"
+
+            # Verify direct config.json download button and real application/json download
+            dl_cfg_href = page.get_attribute("#download-config-json-btn", "href") or ""
+            assert dl_cfg_href.startswith("/api/v1/pair/config.json?token=dld_")
+            with page.expect_download(timeout=5000) as cfg_dl_info:
+                page.click("#download-config-json-btn")
+            cfg_dl = cfg_dl_info.value
+            assert cfg_dl.suggested_filename == "config.json"
+            cfg_dl_path = tmp_path / "downloaded_config.json"
+            cfg_dl.save_as(str(cfg_dl_path))
+            downloaded_cfg = json.loads(cfg_dl_path.read_text(encoding="utf-8"))
+            assert downloaded_cfg["token"].startswith("Bearer dld_")
+            assert downloaded_cfg["url"].startswith("http://")
 
             # 2. Navigate to Web Uploader and verify paired Connected state
             page.click("a:has-text('Open Web Uploader Now')")

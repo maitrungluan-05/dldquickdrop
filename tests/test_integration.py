@@ -29,6 +29,7 @@ def test_end_to_end_live_uvicorn_and_websocket(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setenv("DLD_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("DLD_RECEIVED_DIR", str(tmp_path / "received"))
     monkeypatch.setenv("DLD_LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("DLD_DISABLE_MDNS", "1")
 
     port = _find_free_port()
     cfg = AppConfig()
@@ -38,7 +39,14 @@ def test_end_to_end_live_uvicorn_and_websocket(tmp_path: Path, monkeypatch: pyte
     app = create_app(container)
 
     uv_server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None, access_log=False)
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_config=None,
+            access_log=False,
+            timeout_graceful_shutdown=1,
+        )
     )
     thread = threading.Thread(target=uv_server.run, daemon=True)
     thread.start()

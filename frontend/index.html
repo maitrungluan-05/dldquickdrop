@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-i18n-title="web.page_title">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -19,69 +19,70 @@
         <img src="/static/assets/icon-192.png" alt="DLD QuickDrop">
         <div>
           <h1>DLD QuickDrop</h1>
-          <small id="pc-subtitle">Connecting...</small>
+          <small id="pc-subtitle" data-i18n="web.subtitle.connecting">Connecting...</small>
         </div>
       </div>
       <div class="topbar-actions">
-        <span class="status-pill"><span id="conn-dot" class="dot"></span><span id="conn-label">Checking</span></span>
-        <a href="/setup" class="btn btn-sm">Setup</a>
+        <span class="status-pill"><span id="conn-dot" class="dot"></span><span id="conn-label" data-i18n="web.status.checking">Checking</span></span>
+        <button id="lang-toggle-btn" class="lang-btn" type="button">🇺🇸 EN</button>
+        <a href="/setup" class="btn btn-sm" data-i18n="web.nav.setup">Setup</a>
       </div>
     </header>
 
     <div id="global-alert" class="alert hidden"></div>
 
     <section id="pair-needed-card" class="card hidden">
-      <h2>Device Not Paired</h2>
-      <p class="muted">Scan the QR code on your Windows PC camera, or paste a pairing code below.</p>
+      <h2 data-i18n="web.pair.title">Device Not Paired</h2>
+      <p class="muted" data-i18n="web.pair.desc">Scan the QR code on your Windows PC camera, or paste a pairing code below.</p>
       <div class="input-group">
-        <label for="manual-code-input">Pairing Code</label>
-        <input id="manual-code-input" type="text" autocomplete="off" placeholder="Paste pairing code">
+        <label for="manual-code-input" data-i18n="web.pair.code_label">Pairing Code</label>
+        <input id="manual-code-input" type="text" autocomplete="off" data-i18n-placeholder="web.pair.code_ph" placeholder="Paste pairing code">
       </div>
       <div class="input-group">
-        <label for="manual-name-input">Device Name</label>
+        <label for="manual-name-input" data-i18n="web.pair.name_label">Device Name</label>
         <input id="manual-name-input" type="text" value="iPhone Safari" maxlength="64">
       </div>
-      <button id="manual-pair-btn" class="btn btn-primary btn-block" type="button">Pair Device</button>
+      <button id="manual-pair-btn" class="btn btn-primary btn-block" type="button" data-i18n="web.pair.btn">Pair Device</button>
     </section>
 
     <nav id="mode-tabs" class="mode-tabs hidden" aria-label="Transfer direction">
-      <button id="tab-send-btn" class="tab-btn active" type="button">Send to PC</button>
+      <button id="tab-send-btn" class="tab-btn active" type="button" data-i18n="web.tabs.send">Send to PC</button>
       <button id="tab-receive-btn" class="tab-btn" type="button">
-        Receive from PC <span id="incoming-badge" class="badge-count hidden">0</span>
+        <span data-i18n="web.tabs.receive">Receive from PC</span> <span id="incoming-badge" class="badge-count hidden">0</span>
       </button>
     </nav>
 
     <section id="uploader-card" class="card hidden">
       <div class="topbar" style="margin-bottom: 12px;">
         <div>
-          <h2 style="margin: 0;">Send Photos, Videos &amp; Files</h2>
+          <h2 style="margin: 0;" data-i18n="web.send.title">Send Photos, Videos &amp; Files</h2>
           <small class="muted" id="device-badge"></small>
         </div>
-        <button id="unpair-btn" class="btn btn-sm btn-danger" type="button">Unpair</button>
+        <button id="unpair-btn" class="btn btn-sm btn-danger" type="button" data-i18n="web.send.unpair">Unpair</button>
       </div>
 
       <div class="quality-bar" role="group" aria-label="Image quality mode">
         <button id="quality-original-btn" class="quality-pill active" type="button" data-quality="original">
-          Original Quality
-          <small>Exact file, zero compression</small>
+          <span data-i18n="web.quality.orig_title">Original Quality</span>
+          <small data-i18n="web.quality.orig_sub">Exact file, zero compression</small>
         </button>
         <button id="quality-optimized-btn" class="quality-pill" type="button" data-quality="optimized">
-          Optimized HD (Save MB)
-          <small>Smart ~65-75% photo reduction</small>
+          <span data-i18n="web.quality.opt_title">Optimized HD (Save MB)</span>
+          <small data-i18n="web.quality.opt_sub">Smart ~65-75% photo reduction</small>
         </button>
       </div>
 
       <label id="dropzone" class="dropzone" for="file-input">
-        <div class="dropzone-title">Tap to Select Photos, Videos, or Files</div>
-        <div class="muted">Multi-select supported · Videos &amp; documents stay untouched</div>
+        <div class="dropzone-title" data-i18n="web.drop.title">Tap to Select Photos, Videos, or Files</div>
+        <div class="muted" data-i18n="web.drop.sub">Multi-select supported · Videos &amp; documents stay untouched</div>
         <input id="file-input" type="file" multiple class="hidden">
       </label>
 
       <div id="selection-summary" class="row-actions hidden" style="justify-content: space-between; align-items: center;">
         <span id="selection-text" class="muted"></span>
         <div style="display: flex; gap: 8px;">
-          <button id="clear-btn" class="btn btn-sm" type="button">Clear</button>
-          <button id="send-btn" class="btn btn-primary btn-sm" type="button">Send to PC</button>
+          <button id="clear-btn" class="btn btn-sm" type="button" data-i18n="web.sel.clear">Clear</button>
+          <button id="send-btn" class="btn btn-primary btn-sm" type="button" data-i18n="web.sel.send">Send to PC</button>
         </div>
       </div>
 
@@ -90,8 +91,8 @@
 
     <section id="queue-card" class="card hidden">
       <div class="topbar" style="margin-bottom: 10px;">
-        <h2 style="margin: 0;">Upload Queue</h2>
-        <button id="retry-failed-btn" class="btn btn-sm hidden" type="button">Retry Failed</button>
+        <h2 style="margin: 0;" data-i18n="web.queue.title">Upload Queue</h2>
+        <button id="retry-failed-btn" class="btn btn-sm hidden" type="button" data-i18n="web.queue.retry">Retry Failed</button>
       </div>
       <div id="queue-list" class="queue-list"></div>
     </section>
@@ -99,18 +100,18 @@
     <section id="receive-card" class="card hidden">
       <div class="topbar" style="margin-bottom: 12px;">
         <div>
-          <h2 style="margin: 0;">Receive from Windows PC</h2>
-          <small class="muted">Approve incoming files before downloading</small>
+          <h2 style="margin: 0;" data-i18n="web.receive.title">Receive from Windows PC</h2>
+          <small class="muted" data-i18n="web.receive.sub">Approve incoming files before downloading</small>
         </div>
-        <button id="refresh-receive-btn" class="btn btn-sm" type="button">Refresh</button>
+        <button id="refresh-receive-btn" class="btn btn-sm" type="button" data-i18n="common.refresh">Refresh</button>
       </div>
 
-      <div id="receive-empty" class="muted">
+      <div id="receive-empty" class="muted" data-i18n="web.receive.empty">
         No incoming transfers from Windows yet. Select files on your PC under "Send to iPhone".
       </div>
       <div id="receive-list"></div>
 
-      <div class="alert alert-info" style="margin-top: 14px; margin-bottom: 0;">
+      <div class="alert alert-info" style="margin-top: 14px; margin-bottom: 0;" data-i18n-html="web.receive.tip_html">
         <strong>Saving Photos &amp; Videos to iOS Photos:</strong>
         Safari saves downloads to the <em>Files</em> app (Downloads) or opens them via the Share Sheet.
         Tap <strong>Save / Share</strong> on a downloaded photo/video (or open it from Safari Downloads → Share) and choose <strong>Save Image</strong> / <strong>Save Video</strong>.
@@ -118,6 +119,7 @@
     </section>
   </main>
 
+  <script src="/static/js/i18n.js"></script>
   <script src="/static/js/api.js"></script>
   <script src="/static/js/app.js"></script>
 </body>

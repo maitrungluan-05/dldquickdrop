@@ -1,6 +1,13 @@
 (function (global) {
   const STORAGE_KEY = "dld_quickdrop_auth_v1";
 
+  function _tr(key, vars, fallback) {
+    if (global.QuickDropI18n && typeof global.QuickDropI18n.t === "function") {
+      return global.QuickDropI18n.t(key, vars);
+    }
+    return fallback;
+  }
+
   function loadAuth() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -45,7 +52,9 @@
     }
     if (!resp.ok) {
       const errObj = data && data.error ? data.error : {};
-      const err = new Error(errObj.message || `Request failed (${resp.status})`);
+      const err = new Error(
+        errObj.message || _tr("api.err.request_failed", { status: resp.status }, `Request failed (${resp.status})`)
+      );
       err.status = resp.status;
       err.code = errObj.code || "HTTP_ERROR";
       throw err;
@@ -93,7 +102,9 @@
           resolve(payload);
         } else {
           const errObj = payload && payload.error ? payload.error : {};
-          const err = new Error(errObj.message || `Upload failed (${xhr.status})`);
+          const err = new Error(
+            errObj.message || _tr("api.err.upload_failed", { status: xhr.status }, `Upload failed (${xhr.status})`)
+          );
           err.status = xhr.status;
           err.code = errObj.code || "UPLOAD_FAILED";
           reject(err);
@@ -101,13 +112,19 @@
       };
 
       xhr.onerror = () => {
-        const err = new Error("Network connection lost while uploading. Check Wi-Fi and Windows Receiver.");
+        const err = new Error(
+          _tr(
+            "api.err.network_lost",
+            null,
+            "Network connection lost while uploading. Check Wi-Fi and Windows Receiver."
+          )
+        );
         err.code = "NETWORK_ERROR";
         reject(err);
       };
 
       xhr.onabort = () => {
-        const err = new Error("Upload cancelled.");
+        const err = new Error(_tr("api.err.upload_cancelled", null, "Upload cancelled."));
         err.code = "ABORTED";
         reject(err);
       };
@@ -124,7 +141,7 @@
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
     if (!resp.ok) {
-      let msg = `Download failed (${resp.status})`;
+      let msg = _tr("api.err.download_failed", { status: resp.status }, `Download failed (${resp.status})`);
       try {
         const data = await resp.json();
         if (data && data.error && data.error.message) msg = data.error.message;

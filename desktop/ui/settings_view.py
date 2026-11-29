@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.api.deps import AppContainer
+from app.core.i18n import normalize_language, tr
 from app.core.network import list_lan_ipv4_addresses, resolve_advertised_ip
 from app.core.system_integration import (
     check_windows_firewall_rule,
@@ -41,6 +42,7 @@ from app.services.push_notifier import (
     send_push_notification,
     validate_push_topic_url,
 )
+from desktop.ui.donate_widget import DonateCard
 from desktop.ui.formatters import format_bytes
 
 logger = logging.getLogger("quickdrop.settings_ui")
@@ -76,35 +78,44 @@ class SettingsView(QWidget):
         net_card.setProperty("class", "card")
         net_lay = QVBoxLayout(net_card)
         net_lay.setContentsMargins(16, 16, 16, 16)
-        net_title = QLabel("Receiver & Network Settings")
-        net_title.setProperty("class", "cardTitle")
-        net_lay.addWidget(net_title)
+        self.net_title = QLabel()
+        self.net_title.setProperty("class", "cardTitle")
+        net_lay.addWidget(self.net_title)
 
         form = QFormLayout()
         form.setSpacing(10)
+        self._form_labels: list[tuple[QLabel, str]] = []
+
+        def _add_form_row(key: str, field_widget) -> None:
+            lbl = QLabel()
+            self._form_labels.append((lbl, key))
+            form.addRow(lbl, field_widget)
+
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem("", "vi")
+        self.lang_combo.addItem("", "en")
 
         self.server_name_edit = QLineEdit()
 
         dir_row = QHBoxLayout()
         self.save_dir_edit = QLineEdit()
-        browse_btn = QPushButton("Browse")
-        browse_btn.clicked.connect(self._browse_dir)
-        open_dir_btn = QPushButton("Open")
-        open_dir_btn.clicked.connect(self._open_save_dir)
+        self.browse_btn = QPushButton()
+        self.browse_btn.clicked.connect(self._browse_dir)
+        self.open_dir_btn = QPushButton()
+        self.open_dir_btn.clicked.connect(self._open_save_dir)
         dir_row.addWidget(self.save_dir_edit, 1)
-        dir_row.addWidget(browse_btn)
-        dir_row.addWidget(open_dir_btn)
+        dir_row.addWidget(self.browse_btn)
+        dir_row.addWidget(self.open_dir_btn)
 
         photos_row = QHBoxLayout()
         self.photos_dir_edit = QLineEdit()
-        self.photos_dir_edit.setPlaceholderText("Default: <Save Directory>\\Photos")
-        photos_browse_btn = QPushButton("Browse")
-        photos_browse_btn.clicked.connect(self._browse_photos_dir)
-        photos_reset_btn = QPushButton("Reset")
-        photos_reset_btn.clicked.connect(lambda: self.photos_dir_edit.setText(""))
+        self.photos_browse_btn = QPushButton()
+        self.photos_browse_btn.clicked.connect(self._browse_photos_dir)
+        self.photos_reset_btn = QPushButton()
+        self.photos_reset_btn.clicked.connect(lambda: self.photos_dir_edit.setText(""))
         photos_row.addWidget(self.photos_dir_edit, 1)
-        photos_row.addWidget(photos_browse_btn)
-        photos_row.addWidget(photos_reset_btn)
+        photos_row.addWidget(self.photos_browse_btn)
+        photos_row.addWidget(self.photos_reset_btn)
 
         self.port_spin = QSpinBox()
         self.port_spin.setRange(1024, 65535)
@@ -112,19 +123,18 @@ class SettingsView(QWidget):
         self.iface_combo = QComboBox()
 
         self.max_size_spin = QSpinBox()
-        self.max_size_spin.setRange(10, 20480)
+        self.max_size_spin.setRange(0, 102400)
         self.max_size_spin.setSuffix(" MB")
 
         self.concurrency_spin = QSpinBox()
-        self.concurrency_spin.setRange(1, 8)
+        self.concurrency_spin.setRange(1, 16)
 
         self.ttl_spin = QSpinBox()
         self.ttl_spin.setRange(1, 30)
-        self.ttl_spin.setSuffix(" min")
 
         self.quality_combo = QComboBox()
-        self.quality_combo.addItem("Original (Full Quality, Zero Compression)", "original")
-        self.quality_combo.addItem("Optimized HD (Zalo-style, Save 65–75% MB)", "optimized")
+        self.quality_combo.addItem("", "original")
+        self.quality_combo.addItem("", "optimized")
 
         self.max_edge_spin = QSpinBox()
         self.max_edge_spin.setRange(1280, 4096)
@@ -136,36 +146,36 @@ class SettingsView(QWidget):
         self.jpeg_quality_spin.setSuffix(" %")
 
         self.mdns_hostname_edit = QLineEdit()
-        self.mdns_hostname_edit.setPlaceholderText("dld-quickdrop (advertises dld-quickdrop.local)")
 
-        form.addRow("PC Display Name", self.server_name_edit)
-        form.addRow("mDNS Local Hostname (.local)", self.mdns_hostname_edit)
-        form.addRow("Save Directory", dir_row)
-        form.addRow("Photos Folder (Optional)", photos_row)
-        form.addRow("Listening Port", self.port_spin)
-        form.addRow("LAN Interface (Fallback IP)", self.iface_combo)
-        form.addRow("Max File Size", self.max_size_spin)
-        form.addRow("Max Concurrent Uploads", self.concurrency_spin)
-        form.addRow("Pairing QR Expiration", self.ttl_spin)
-        form.addRow("Default Image Quality", self.quality_combo)
-        form.addRow("Optimized Max Long-Edge", self.max_edge_spin)
-        form.addRow("Optimized Image Quality", self.jpeg_quality_spin)
+        _add_form_row("set.net.language", self.lang_combo)
+        _add_form_row("set.net.server_name", self.server_name_edit)
+        _add_form_row("set.net.mdns_host", self.mdns_hostname_edit)
+        _add_form_row("set.net.save_dir", dir_row)
+        _add_form_row("set.net.photos_dir", photos_row)
+        _add_form_row("set.net.port", self.port_spin)
+        _add_form_row("set.net.interface", self.iface_combo)
+        _add_form_row("set.net.max_size", self.max_size_spin)
+        _add_form_row("set.net.concurrency", self.concurrency_spin)
+        _add_form_row("set.net.ttl", self.ttl_spin)
+        _add_form_row("set.net.quality_default", self.quality_combo)
+        _add_form_row("set.net.max_edge", self.max_edge_spin)
+        _add_form_row("set.net.jpeg_q", self.jpeg_quality_spin)
         net_lay.addLayout(form)
 
         # Behavior checkboxes
-        self.mdns_chk = QCheckBox("Enable Zero-Config mDNS (.local) discovery on LAN")
-        self.autostart_chk = QCheckBox("Auto-start DLD QuickDrop silently when Windows starts")
-        self.minimized_chk = QCheckBox("Start minimized in Windows System Tray")
-        self.notify_chk = QCheckBox("Show Windows notification when files arrive")
+        self.mdns_chk = QCheckBox()
+        self.autostart_chk = QCheckBox()
+        self.minimized_chk = QCheckBox()
+        self.notify_chk = QCheckBox()
         net_lay.addWidget(self.mdns_chk)
         net_lay.addWidget(self.autostart_chk)
         net_lay.addWidget(self.minimized_chk)
         net_lay.addWidget(self.notify_chk)
 
         fw_row = QHBoxLayout()
-        self.firewall_status_label = QLabel("Windows LAN Firewall: Checking...")
+        self.firewall_status_label = QLabel()
         self.firewall_status_label.setProperty("class", "muted")
-        self.firewall_btn = QPushButton("Configure LAN Firewall")
+        self.firewall_btn = QPushButton()
         self.firewall_btn.clicked.connect(self._configure_firewall)
         fw_row.addWidget(self.firewall_status_label, 1)
         fw_row.addWidget(self.firewall_btn)
@@ -173,10 +183,10 @@ class SettingsView(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        save_btn = QPushButton("Save & Apply Settings")
-        save_btn.setProperty("class", "primaryBtn")
-        save_btn.clicked.connect(self._save_settings)
-        btn_row.addWidget(save_btn)
+        self.save_btn = QPushButton()
+        self.save_btn.setProperty("class", "primaryBtn")
+        self.save_btn.clicked.connect(self._save_settings)
+        btn_row.addWidget(self.save_btn)
         net_lay.addLayout(btn_row)
         root.addWidget(net_card)
 
@@ -187,56 +197,51 @@ class SettingsView(QWidget):
         push_lay.setContentsMargins(16, 16, 16, 16)
         push_lay.setSpacing(10)
 
-        push_title = QLabel("iPhone Push Notifications (ntfy)")
-        push_title.setProperty("class", "cardTitle")
-        push_lay.addWidget(push_title)
+        self.push_title = QLabel()
+        self.push_title.setProperty("class", "cardTitle")
+        push_lay.addWidget(self.push_title)
 
-        self.push_notify_chk = QCheckBox("Notify iPhone when sending files")
+        self.push_notify_chk = QCheckBox()
         push_lay.addWidget(self.push_notify_chk)
 
         push_form = QFormLayout()
         push_form.setSpacing(10)
         topic_row = QHBoxLayout()
         self.push_topic_edit = QLineEdit()
-        self.push_topic_edit.setPlaceholderText("https://ntfy.sh/dld-quickdrop-<random_secret_topic>")
         self.push_topic_edit.textChanged.connect(self._update_push_topic_hint)
 
-        self.gen_topic_btn = QPushButton("Generate Random Topic")
+        self.gen_topic_btn = QPushButton()
         self.gen_topic_btn.clicked.connect(self._generate_random_push_topic)
-        self.copy_topic_btn = QPushButton("Copy Topic")
+        self.copy_topic_btn = QPushButton()
         self.copy_topic_btn.clicked.connect(self._copy_push_topic)
-        self.test_push_btn = QPushButton("Send Test")
+        self.test_push_btn = QPushButton()
         self.test_push_btn.clicked.connect(self._send_test_push)
 
         topic_row.addWidget(self.push_topic_edit, 1)
         topic_row.addWidget(self.gen_topic_btn)
         topic_row.addWidget(self.copy_topic_btn)
         topic_row.addWidget(self.test_push_btn)
-        push_form.addRow("Push Notification Topic URL", topic_row)
+        self.push_topic_lbl = QLabel()
+        push_form.addRow(self.push_topic_lbl, topic_row)
         push_lay.addLayout(push_form)
 
-        self.push_topic_name_label = QLabel("iPhone ntfy Topic Name: Not configured")
+        self.push_topic_name_label = QLabel()
         self.push_topic_name_label.setProperty("class", "muted")
         self.push_topic_name_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         push_lay.addWidget(self.push_topic_name_label)
 
-        push_guide = QLabel(
-            "Setup Guide (ntfy + iOS Automation):\n"
-            "1. Click 'Generate Random Topic' above (or paste your own ntfy/HTTP topic URL) and enable notifications.\n"
-            "2. Install the free 'ntfy' app on iPhone (App Store), tap '+', and subscribe to the Topic Name shown above.\n"
-            "3. Set up your 'Receive from PC' Apple Shortcut (POST /api/v1/outbound/shortcut/pull → loop 'files' → GET download_url → Save to Photo Album) and trigger it via Shortcuts, Lock Screen Widget, or iOS Automation whenever a high-priority 'DLD QuickDrop' alert arrives."
-        )
-        push_guide.setProperty("class", "muted")
-        push_guide.setWordWrap(True)
-        push_guide.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        push_lay.addWidget(push_guide)
+        self.push_guide = QLabel()
+        self.push_guide.setProperty("class", "muted")
+        self.push_guide.setWordWrap(True)
+        self.push_guide.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        push_lay.addWidget(self.push_guide)
 
         push_btn_row = QHBoxLayout()
         push_btn_row.addStretch()
-        push_save_btn = QPushButton("Save & Apply Settings")
-        push_save_btn.setProperty("class", "primaryBtn")
-        push_save_btn.clicked.connect(self._save_settings)
-        push_btn_row.addWidget(push_save_btn)
+        self.push_save_btn = QPushButton()
+        self.push_save_btn.setProperty("class", "primaryBtn")
+        self.push_save_btn.clicked.connect(self._save_settings)
+        push_btn_row.addWidget(self.push_save_btn)
         push_lay.addLayout(push_btn_row)
         root.addWidget(push_card)
 
@@ -246,33 +251,91 @@ class SettingsView(QWidget):
         st_lay = QVBoxLayout(storage_card)
         st_lay.setContentsMargins(16, 16, 16, 16)
         st_lay.setSpacing(8)
-        st_title = QLabel("Storage Management")
-        st_title.setProperty("class", "cardTitle")
+        self.st_title = QLabel()
+        self.st_title.setProperty("class", "cardTitle")
         self.storage_summary_label = QLabel("")
         self.storage_summary_label.setProperty("class", "muted")
         self.storage_summary_label.setWordWrap(True)
 
         st_btns = QHBoxLayout()
-        clean_temp_btn = QPushButton("Clean Incomplete Temp Files")
-        clean_temp_btn.clicked.connect(self._clean_temp)
-        refresh_st_btn = QPushButton("Refresh Storage")
-        refresh_st_btn.clicked.connect(self.refresh_storage)
-        st_btns.addWidget(clean_temp_btn)
-        st_btns.addWidget(refresh_st_btn)
+        self.clean_temp_btn = QPushButton()
+        self.clean_temp_btn.clicked.connect(self._clean_temp)
+        self.refresh_st_btn = QPushButton()
+        self.refresh_st_btn.clicked.connect(self.refresh_storage)
+        st_btns.addWidget(self.clean_temp_btn)
+        st_btns.addWidget(self.refresh_st_btn)
         st_btns.addStretch()
 
-        st_lay.addWidget(st_title)
+        st_lay.addWidget(self.st_title)
         st_lay.addWidget(self.storage_summary_label)
         st_lay.addLayout(st_btns)
         root.addWidget(storage_card)
+
+        self.donate_card = DonateCard(lang=self.container.config.language, parent=self)
+        root.addWidget(self.donate_card)
         root.addStretch()
 
         scroll.setWidget(body)
         outer.addWidget(scroll)
         self.load_from_config()
+        self.retranslate_ui(self.container.config.language)
+
+    def _lang(self) -> str:
+        return normalize_language(self.container.config.language)
+
+    def retranslate_ui(self, lang: str) -> None:
+        code = normalize_language(lang)
+        self.net_title.setText(tr(code, "set.net.title"))
+        for lbl, key in self._form_labels:
+            lbl.setText(tr(code, key))
+
+        self.lang_combo.setItemText(0, tr(code, "set.net.lang.vi"))
+        self.lang_combo.setItemText(1, tr(code, "set.net.lang.en"))
+
+        self.browse_btn.setText(tr(code, "common.browse"))
+        self.open_dir_btn.setText(tr(code, "common.open"))
+        self.photos_browse_btn.setText(tr(code, "common.browse"))
+        self.photos_reset_btn.setText(tr(code, "common.reset"))
+        self.photos_dir_edit.setPlaceholderText(tr(code, "set.net.photos_ph"))
+        self.mdns_hostname_edit.setPlaceholderText(tr(code, "set.net.mdns_ph"))
+        self.max_size_spin.setSpecialValueText(tr(code, "set.net.max_size_unlimited"))
+        self.ttl_spin.setSuffix(tr(code, "set.net.ttl_suffix"))
+
+        self.quality_combo.setItemText(0, tr(code, "set.net.quality.orig"))
+        self.quality_combo.setItemText(1, tr(code, "set.net.quality.opt"))
+
+        self.mdns_chk.setText(tr(code, "set.net.chk.mdns"))
+        self.autostart_chk.setText(tr(code, "set.net.chk.autostart"))
+        self.minimized_chk.setText(tr(code, "set.net.chk.minimized"))
+        self.notify_chk.setText(tr(code, "set.net.chk.notif"))
+        self.firewall_btn.setText(tr(code, "set.net.btn.firewall"))
+        self.save_btn.setText(tr(code, "set.net.btn.save"))
+
+        self.push_title.setText(tr(code, "set.push.title"))
+        self.push_notify_chk.setText(tr(code, "set.push.chk"))
+        self.push_topic_lbl.setText(tr(code, "set.push.topic"))
+        self.push_topic_edit.setPlaceholderText(tr(code, "set.push.placeholder"))
+        self.gen_topic_btn.setText(tr(code, "set.push.btn.gen"))
+        self.copy_topic_btn.setText(tr(code, "set.push.btn.copy"))
+        if self.test_push_btn.isEnabled():
+            self.test_push_btn.setText(tr(code, "set.push.btn.test"))
+        else:
+            self.test_push_btn.setText(tr(code, "set.push.btn.sending"))
+        self.push_guide.setText(tr(code, "set.push.guide"))
+        self.push_save_btn.setText(tr(code, "set.net.btn.save"))
+
+        self.st_title.setText(tr(code, "set.storage.title"))
+        self.clean_temp_btn.setText(tr(code, "set.storage.btn.clean"))
+        self.refresh_st_btn.setText(tr(code, "set.storage.btn.refresh"))
+
+        self.donate_card.retranslate_ui(code)
+        self.load_from_config()
 
     def load_from_config(self) -> None:
         cfg = self.container.config
+        lang_code = normalize_language(cfg.language)
+        l_idx = self.lang_combo.findData(lang_code)
+        self.lang_combo.setCurrentIndex(l_idx if l_idx >= 0 else 0)
         self.server_name_edit.setText(cfg.server_name)
         self.mdns_hostname_edit.setText(cfg.mdns_hostname)
         self.mdns_chk.setChecked(cfg.mdns_enabled)
@@ -295,11 +358,11 @@ class SettingsView(QWidget):
         self._refresh_firewall_status()
 
         self.iface_combo.clear()
-        self.iface_combo.addItem("Auto (Primary Active LAN IP)", "auto")
+        self.iface_combo.addItem(tr(lang_code, "set.net.iface_auto"), "auto")
         for item in list_lan_ipv4_addresses():
             label = f"{item['interface']} — {item['ip']}"
             if item["is_primary"] == "true":
-                label += " (Primary)"
+                label += tr(lang_code, "set.net.iface_primary")
             self.iface_combo.addItem(label, item["ip"])
 
         idx = self.iface_combo.findData(cfg.preferred_interface)
@@ -307,21 +370,29 @@ class SettingsView(QWidget):
         self.refresh_storage()
 
     def refresh_storage(self) -> None:
+        lang = self._lang()
         st = self.container.file_manager.get_storage_summary()
-        text = (
-            f"Base Location: {st['save_directory']}\n"
-            f"Photos Location: {st['photos_directory']}\n"
-            f"Photos: {st['photos_count']} files ({format_bytes(int(st['photos_bytes']))})   ·   "
-            f"Videos: {st['videos_count']} files ({format_bytes(int(st['videos_bytes']))})   ·   "
-            f"Files: {st['files_count']} files ({format_bytes(int(st['files_bytes']))})\n"
-            f"Temporary (.incoming): {st['temp_count']} files ({format_bytes(int(st['temp_bytes']))})   ·   "
-            f"Drive Free Space: {format_bytes(int(st['disk_free_bytes']))}"
+        self.storage_summary_label.setText(
+            tr(
+                lang,
+                "set.storage.summary",
+                save_dir=st["save_directory"],
+                photos_dir=st["photos_directory"],
+                p_cnt=st["photos_count"],
+                p_bytes=format_bytes(int(st["photos_bytes"])),
+                v_cnt=st["videos_count"],
+                v_bytes=format_bytes(int(st["videos_bytes"])),
+                f_cnt=st["files_count"],
+                f_bytes=format_bytes(int(st["files_bytes"])),
+                t_cnt=st["temp_count"],
+                t_bytes=format_bytes(int(st["temp_bytes"])),
+                free_bytes=format_bytes(int(st["disk_free_bytes"])),
+            )
         )
-        self.storage_summary_label.setText(text)
 
     def _browse_dir(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
-            self, "Select Save Directory", self.save_dir_edit.text().strip()
+            self, tr(self._lang(), "set.net.dialog.save_dir"), self.save_dir_edit.text().strip()
         )
         if chosen:
             self.save_dir_edit.setText(chosen)
@@ -330,7 +401,9 @@ class SettingsView(QWidget):
         start = self.photos_dir_edit.text().strip() or str(
             self.container.file_manager.get_category_dir("photos")
         )
-        chosen = QFileDialog.getExistingDirectory(self, "Select Photos Folder", start)
+        chosen = QFileDialog.getExistingDirectory(
+            self, tr(self._lang(), "set.net.dialog.photos_dir"), start
+        )
         if chosen:
             self.photos_dir_edit.setText(chosen)
 
@@ -341,81 +414,86 @@ class SettingsView(QWidget):
             subprocess.Popen(["explorer", str(target)])
 
     def _refresh_firewall_status(self) -> None:
+        lang = self._lang()
         port = int(self.port_spin.value())
         if check_windows_firewall_rule(port):
-            self.firewall_status_label.setText(
-                f"Windows LAN Firewall: Allowed for TCP port {port} (Private network)."
-            )
+            self.firewall_status_label.setText(tr(lang, "set.net.fw_allowed", port=port))
         else:
-            self.firewall_status_label.setText(
-                f"Windows LAN Firewall: No rule detected for TCP port {port}."
-            )
+            self.firewall_status_label.setText(tr(lang, "set.net.fw_missing", port=port))
 
     def _configure_firewall(self) -> None:
+        lang = self._lang()
         port = int(self.port_spin.value())
         ok, msg = configure_windows_firewall(port, allow_uac_prompt=True)
         self._refresh_firewall_status()
         if ok:
-            QMessageBox.information(self, "Firewall Configuration", msg)
+            QMessageBox.information(self, tr(lang, "set.msg.fw_title"), msg)
         else:
-            QMessageBox.warning(self, "Firewall Configuration", msg)
+            QMessageBox.warning(self, tr(lang, "set.msg.fw_title"), msg)
 
     def _clean_temp(self) -> None:
+        lang = self._lang()
         removed = self.container.file_manager.cleanup_stale_temp_files(max_age_seconds=0)
         self.refresh_storage()
         QMessageBox.information(
-            self, "Cleanup Complete", f"Removed {removed} incomplete temporary file(s)."
+            self,
+            tr(lang, "set.msg.clean_title"),
+            tr(lang, "set.msg.clean_body", removed=removed),
         )
 
     def _update_push_topic_hint(self) -> None:
+        lang = self._lang()
         topic_name = extract_ntfy_topic_name(self.push_topic_edit.text())
         if topic_name:
-            self.push_topic_name_label.setText(f"iPhone ntfy Topic Name to subscribe: {topic_name}")
+            self.push_topic_name_label.setText(tr(lang, "set.push.hint_set", topic=topic_name))
         else:
-            self.push_topic_name_label.setText("iPhone ntfy Topic Name: Not configured")
+            self.push_topic_name_label.setText(tr(lang, "set.push.hint_none"))
 
     def _generate_random_push_topic(self) -> None:
         self.push_topic_edit.setText(generate_random_ntfy_topic_url())
         self.push_notify_chk.setChecked(True)
 
     def _copy_push_topic(self) -> None:
+        lang = self._lang()
         topic_name = extract_ntfy_topic_name(self.push_topic_edit.text()) or self.push_topic_edit.text().strip()
         if not topic_name:
             QMessageBox.information(
                 self,
-                "Push Topic",
-                "Generate or enter a Push Notification Topic URL first.",
+                tr(lang, "set.msg.push_topic_title"),
+                tr(lang, "set.msg.push_topic_empty"),
             )
             return
         QGuiApplication.clipboard().setText(topic_name)
         QMessageBox.information(
             self,
-            "Copied Topic Name",
-            f"Copied '{topic_name}' to clipboard.\nPaste this Topic Name in the ntfy iOS app.",
+            tr(lang, "set.msg.push_copied_title"),
+            tr(lang, "set.msg.push_copied_body", topic=topic_name),
         )
 
     def _send_test_push(self) -> None:
+        lang = self._lang()
         raw_url = self.push_topic_edit.text().strip()
         try:
             cleaned = validate_push_topic_url(raw_url)
         except ValueError as exc:
-            QMessageBox.warning(self, "Invalid Push Topic URL", str(exc))
+            QMessageBox.warning(self, tr(lang, "set.msg.push_invalid_title"), str(exc))
             return
         if not cleaned:
             QMessageBox.warning(
                 self,
-                "Push Topic Missing",
-                "Click 'Generate Random Topic' or enter a Push Notification Topic URL first.",
+                tr(lang, "set.msg.push_missing_title"),
+                tr(lang, "set.msg.push_missing_body"),
             )
             return
 
         self.test_push_btn.setEnabled(False)
-        self.test_push_btn.setText("Sending...")
+        self.test_push_btn.setText(tr(lang, "set.push.btn.sending"))
+        push_body = tr(lang, "set.msg.push_test_body")
 
         def _work() -> None:
             ok, msg = send_push_notification(
                 topic_url=cleaned,
-                body="DLD QuickDrop: Test push notification from Windows PC.",
+                body=push_body,
                 title="DLD QuickDrop",
                 priority="high",
             )
@@ -424,23 +502,29 @@ class SettingsView(QWidget):
         threading.Thread(target=_work, daemon=True).start()
 
     def _on_push_test_finished(self, ok: bool, msg: str) -> None:
+        lang = self._lang()
         self.test_push_btn.setEnabled(True)
-        self.test_push_btn.setText("Send Test")
+        self.test_push_btn.setText(tr(lang, "set.push.btn.test"))
         if ok:
-            QMessageBox.information(self, "Push Test Succeeded", msg)
+            QMessageBox.information(self, tr(lang, "set.msg.push_ok_title"), msg)
         else:
-            QMessageBox.warning(self, "Push Test Failed", msg)
+            QMessageBox.warning(self, tr(lang, "set.msg.push_fail_title"), msg)
 
     def _save_settings(self) -> None:
+        lang = self._lang()
         new_dir = self.save_dir_edit.text().strip()
         if not new_dir:
-            QMessageBox.warning(self, "Invalid Directory", "Save directory cannot be empty.")
+            QMessageBox.warning(
+                self, tr(lang, "set.msg.invalid_dir_title"), tr(lang, "set.msg.invalid_dir_body")
+            )
             return
         dir_path = Path(new_dir).expanduser().resolve()
         try:
             dir_path.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            QMessageBox.critical(self, "Directory Error", f"Cannot use directory:\n{exc}")
+            QMessageBox.critical(
+                self, tr(lang, "set.msg.dir_err_title"), tr(lang, "set.msg.dir_err_body", exc=exc)
+            )
             return
 
         old_port = self.container.config.port
@@ -451,18 +535,20 @@ class SettingsView(QWidget):
         try:
             validated_push_url = validate_push_topic_url(self.push_topic_edit.text())
         except ValueError as exc:
-            QMessageBox.warning(self, "Invalid Push Topic URL", str(exc))
+            QMessageBox.warning(self, tr(lang, "set.msg.push_invalid_title"), str(exc))
             return
 
         ok_reg, reg_err = set_windows_autostart(auto_start, start_min)
         if not ok_reg:
             QMessageBox.warning(
                 self,
-                "Auto Start Warning",
-                f"Settings saved, but Windows Auto Start registry update failed:\n{reg_err}",
+                tr(lang, "set.msg.autostart_warn_title"),
+                tr(lang, "set.msg.autostart_warn_body", err=reg_err),
             )
 
+        selected_lang = str(self.lang_combo.currentData() or self.container.config.language)
         updates = {
+            "language": selected_lang,
             "save_directory": str(dir_path),
             "photos_directory": "",
             "port": str(new_port),
@@ -489,7 +575,11 @@ class SettingsView(QWidget):
             try:
                 pdir_path.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                QMessageBox.critical(self, "Photos Directory Error", f"Cannot use photos folder:\n{exc}")
+                QMessageBox.critical(
+                    self,
+                    tr(lang, "set.msg.pdir_err_title"),
+                    tr(lang, "set.msg.pdir_err_body", exc=exc),
+                )
                 return
             updates["photos_directory"] = str(pdir_path)
 
@@ -511,4 +601,7 @@ class SettingsView(QWidget):
 
         port_changed = new_port != old_port
         self.settings_applied.emit(port_changed)
-        QMessageBox.information(self, "Settings Saved", "Settings have been applied.")
+        applied_lang = self._lang()
+        QMessageBox.information(
+            self, tr(applied_lang, "set.msg.saved_title"), tr(applied_lang, "set.msg.saved_body")
+        )

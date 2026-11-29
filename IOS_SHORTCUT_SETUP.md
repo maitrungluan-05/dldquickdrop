@@ -4,25 +4,22 @@ DLD QuickDrop uses **Zero-Config mDNS (`dld-quickdrop.local`)** so your iPhone S
 
 ---
 
-## Step 1: Pair Your iPhone via QR Code (One-Time)
+## Step 1: 1-Tap Zero-Config Setup (Recommended)
 
 1. Open **DLD QuickDrop** on Windows and ensure **Receiver Online** is shown (`http://dld-quickdrop.local:8765`).
-2. Scan the QR code with the iPhone **Camera** app and tap the Safari link (`/setup?code=...`).
-3. Your iPhone pairs once and shows your **Upload Endpoint**, **Authorization Header (`Bearer dld_...`)**, **Receive Shortcut URL**, and a **Fallback LAN IP** (in case your router blocks mDNS).
+2. Scan the QR code with the iPhone **Camera** app to open `/setup?code=...` (auto-pairs in 1 second).
+3. On the paired page, install both ready-made iCloud Shortcuts once:
+   - **Send (iPhone → PC — `DLD QuickDrop`):** https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f
+   - **Receive & Save Config (PC → iPhone — `Nhận DLD QuickDrop`):** https://www.icloud.com/shortcuts/ec8bb834639446908c85e6113285720d
+4. Tap **"⚡ Tự động lưu kết nối vào iPhone"** on `/setup` — it passes the full `/api/v1/pair/config.json?token=...` URL directly to **Nhận DLD QuickDrop** via `shortcuts://run-shortcut?name=Nh%E1%BA%ADn%20DLD%20QuickDrop&input=text&text=...` so the real `config.json` file is fetched and saved directly into `iCloud Drive/Shortcuts/DLDQuickDrop/config.json` with zero manual file moving (a compact **"📥 Tải thủ công config.json"** button is also available below as fallback).
 
 ---
 
 ## Step 2: Send Photos & Videos (iPhone → Windows PC)
 
 ### Option A: Apple Shortcuts (Photos → Share → DLD QuickDrop)
-1. Open **Shortcuts** → tap **+** → name it **DLD QuickDrop**.
-2. Tap **(i)** at bottom → enable **Show in Share Sheet** (Images, Media, Files).
-3. Add **Repeat with Each** (*Shortcut Input*) → inside add **Get Contents of URL**:
-   - **URL:** `http://dld-quickdrop.local:8765/api/v1/upload` *(or append `?quality_mode=optimized` for Smart HD Compression)*
-   - **Method:** `POST`
-   - **Headers:** `Authorization` = `Bearer <your-device-token>`
-   - **Request Body:** `Form` → File field `file` = **Repeat Item**
-4. Below *End Repeat*, add **Show Notification**.
+- After Step 1, select any photos/videos/files → tap **Share** → **DLD QuickDrop**.
+- *(Manual fallback if building from scratch)*: Open **Shortcuts** → **Show in Share Sheet** → **Repeat with Each** → **Get Contents of URL** (`POST http://dld-quickdrop.local:8765/api/v1/upload`, `Authorization: Bearer <token>`, Form File `file` = `Repeat Item`).
 
 ### Option B: Safari PWA (`http://dld-quickdrop.local:8765/`)
 - Open the **Send to PC** tab, pick **Original Quality** or **Optimized HD (Save MB)**, select multiple photos/videos/files, and tap **Send to PC**.

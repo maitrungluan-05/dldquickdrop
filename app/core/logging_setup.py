@@ -11,7 +11,7 @@ from pathlib import Path
 _SECRET_PATTERNS = [
     (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE), r"\1[REDACTED]"),
     (re.compile(r"\bdld_[A-Za-z0-9_-]{8,}"), "dld_[REDACTED]"),
-    (re.compile(r"((?:code|dl_token)=)[A-Za-z0-9_-]{6,}", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"((?:code|dl_token|token)=)[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE), r"\1[REDACTED]"),
     (
         re.compile(
             r"((?:X-QuickDrop-Token|X-Local-Admin-Key|device_token|admin_key|download_token|dl_token|token|secret|key)\s*[:=]\s*['\"]?)[A-Za-z0-9._~+/=-]{12,}",

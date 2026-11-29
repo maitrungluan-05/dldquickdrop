@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QSystemTrayIcon
 
 from app.core.config import AppConfig
+from app.core.i18n import tr
 
 
 def _fmt_bytes(num: int) -> str:
@@ -77,9 +78,17 @@ class NotificationManager(QObject):
         self._total_bytes = 0
         self._batch_started_at = None
 
-        noun = "file" if count == 1 else "files"
-        title = "DLD QuickDrop — Transfer Complete"
-        body = f"Received {count} {noun} ({_fmt_bytes(total_bytes)}) from {device_name}. Click to open folder."
+        lang = self.config.language
+        noun = tr(lang, "notif.noun.one" if count == 1 else "notif.noun.many")
+        title = tr(lang, "notif.complete.title")
+        body = tr(
+            lang,
+            "notif.complete.body",
+            count=count,
+            noun=noun,
+            size=_fmt_bytes(total_bytes),
+            device=device_name,
+        )
         self.tray_icon.showMessage(title, body, QSystemTrayIcon.MessageIcon.Information, 5000)
 
     def _open_last_folder(self) -> None:

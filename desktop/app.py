@@ -48,7 +48,7 @@ def run_headless(port_override: int | None = None) -> int:
         host=container.config.bind_host,
         port=container.config.port,
         log_config=None,
-        timeout_keep_alive=30,
+        timeout_keep_alive=300,
     )
     return 0
 

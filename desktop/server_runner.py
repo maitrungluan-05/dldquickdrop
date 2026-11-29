@@ -60,7 +60,7 @@ class ServerRunner:
                 port=self.config.port,
                 log_config=None,
                 access_log=False,
-                timeout_keep_alive=30,
+                timeout_keep_alive=300,
                 **ssl_kwargs,
             )
             server = uvicorn.Server(uv_config)

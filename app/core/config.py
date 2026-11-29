@@ -11,6 +11,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from app.core.i18n import detect_system_language, normalize_language
+
 
 def _detect_base_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -42,8 +44,8 @@ class AppConfig:
     bind_host: str = "0.0.0.0"
     port: int = 8765
     server_name: str = field(default_factory=lambda: os.environ.get("COMPUTERNAME", "DLD-PC"))
-    max_file_size_mb: int = 2048
-    max_concurrent_uploads: int = 3
+    max_file_size_mb: int = 5120
+    max_concurrent_uploads: int = 6
     pairing_ttl_seconds: int = 300
     auto_start: bool = False
     start_minimized: bool = False
@@ -58,6 +60,7 @@ class AppConfig:
     default_quality_mode: str = "original"
     compression_max_edge: int = 2560
     compression_jpeg_quality: int = 83
+    language: str = field(default_factory=detect_system_language)
     tls_cert_path: str = ""
     tls_key_path: str = ""
 
@@ -103,6 +106,9 @@ class AppConfig:
         env_qm = os.environ.get("DLD_DEFAULT_QUALITY_MODE", "").strip().lower()
         if env_qm in ("original", "optimized"):
             self.default_quality_mode = env_qm
+        env_lang = os.environ.get("DLD_LANGUAGE", "").strip()
+        if env_lang:
+            self.language = normalize_language(env_lang, default=self.language)
         env_push_enabled = os.environ.get("DLD_PUSH_NOTIFY_ENABLED")
         if env_push_enabled is not None:
             self.push_notify_enabled = env_push_enabled.strip().lower() in ("1", "true", "yes")
@@ -139,6 +145,8 @@ class AppConfig:
 
     @property
     def max_file_size_bytes(self) -> int:
+        if self.max_file_size_mb <= 0:
+            return 0
         return int(self.max_file_size_mb) * 1024 * 1024
 
     def apply_settings_dict(self, raw: dict[str, str]) -> None:
@@ -163,14 +171,14 @@ class AppConfig:
         if "max_file_size_mb" in raw:
             try:
                 m = int(raw["max_file_size_mb"])
-                if 10 <= m <= 20480:
+                if m == 0 or 10 <= m <= 102400:
                     self.max_file_size_mb = m
             except ValueError:
                 pass
         if "max_concurrent_uploads" in raw:
             try:
                 c = int(raw["max_concurrent_uploads"])
-                if 1 <= c <= 8:
+                if 1 <= c <= 16:
                     self.max_concurrent_uploads = c
             except ValueError:
                 pass
@@ -224,6 +232,8 @@ class AppConfig:
                     self.compression_jpeg_quality = q
             except ValueError:
                 pass
+        if "language" in raw and raw["language"].strip():
+            self.language = normalize_language(raw["language"], default=self.language)
 
     def to_settings_dict(self) -> dict[str, str]:
         return {
@@ -246,4 +256,5 @@ class AppConfig:
             "default_quality_mode": self.default_quality_mode,
             "compression_max_edge": str(self.compression_max_edge),
             "compression_jpeg_quality": str(self.compression_jpeg_quality),
+            "language": self.language,
         }

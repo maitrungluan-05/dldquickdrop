@@ -6,6 +6,7 @@ import asyncio
 import errno
 import hashlib
 import logging
+import re
 import time
 import urllib.parse
 import uuid
@@ -21,8 +22,10 @@ from app.core.config import AppConfig
 from app.core.events import EventBus
 from app.database.repositories import QuickDropRepository
 from app.security.validator import (
+    BLOCKED_EXTENSIONS,
+    MIME_TO_EXTENSION,
     FileValidationError,
-    classify_extension,
+    resolve_upload_file_meta,
     sanitize_filename,
     validate_file_header,
 )
@@ -42,6 +45,53 @@ class TransferError(Exception):
         self.status_code = status_code
 
 
+_FILE_FIELD_NAMES = {
+    "file",
+    "files",
+    "file[]",
+    "files[]",
+    "media",
+    "photo",
+    "photos",
+    "video",
+    "videos",
+    "upload",
+    "data",
+}
+_BINARY_MIME_PREFIXES = ("image/", "video/", "audio/")
+_BINARY_MIME_EXACT = {
+    "application/pdf",
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/octet-stream",
+}
+
+
+_FILENAME_STAR_RE = re.compile(r"filename\*\s*=\s*(?:\"([^\"]+)\"|([^;\s]+))", re.IGNORECASE)
+
+
+def _extract_disposition_filename(disp_params: dict[bytes, bytes], disp_raw: bytes = b"") -> str:
+    """Decode RFC 5987 filename* (quoted or unquoted) or standard filename parameter."""
+    if disp_raw:
+        disp_text = disp_raw.decode("utf-8", errors="replace")
+        m = _FILENAME_STAR_RE.search(disp_text)
+        if m:
+            raw_ext = (m.group(1) or m.group(2) or "").strip()
+            if "''" in raw_ext:
+                _charset, _, encoded = raw_ext.partition("''")
+                return urllib.parse.unquote(encoded)
+            return urllib.parse.unquote(raw_ext)
+    if b"filename*" in disp_params:
+        raw_ext = disp_params[b"filename*"].decode("utf-8", errors="replace").strip()
+        if "''" in raw_ext:
+            _charset, _, encoded = raw_ext.partition("''")
+            return urllib.parse.unquote(encoded)
+        return urllib.parse.unquote(raw_ext)
+    if b"filename" in disp_params:
+        return disp_params[b"filename"].decode("utf-8", errors="replace")
+    return ""
+
+
 @dataclass
 class _ActivePartState:
     is_file: bool = False
@@ -52,6 +102,7 @@ class _ActivePartState:
     category: str = "files"
     extension: str = ""
     mime_type: str = "application/octet-stream"
+    needs_header_classification: bool = False
     temp_path: Path | None = None
     fp: BinaryIO | None = None
     hasher: Any = field(default_factory=hashlib.sha256)
@@ -162,6 +213,20 @@ class TransferService:
             },
         )
 
+    def _finalize_part_classification(self, part: _ActivePartState) -> None:
+        if not part.needs_header_classification:
+            return
+        stem_hint = Path(part.sanitized_filename).stem or part.original_filename
+        sanitized, category, ext = resolve_upload_file_meta(
+            stem_hint,
+            part.mime_type,
+            bytes(part.header_probe),
+        )
+        part.sanitized_filename = sanitized
+        part.category = category
+        part.extension = ext
+        part.needs_header_classification = False
+
     def _write_part_chunk(
         self,
         part: _ActivePartState,
@@ -173,10 +238,11 @@ class TransferService:
             return
 
         new_size = part.bytes_written + len(chunk)
-        if new_size > self.config.max_file_size_bytes:
+        max_bytes = self.config.max_file_size_bytes
+        if max_bytes > 0 and new_size > max_bytes:
             raise TransferError(
                 "FILE_TOO_LARGE",
-                f"File '{part.original_filename}' exceeds maximum allowed size of {self.config.max_file_size_mb} MB.",
+                f"File '{part.original_filename or part.sanitized_filename}' exceeds maximum allowed size of {self.config.max_file_size_mb} MB.",
                 status_code=413,
             )
 
@@ -185,6 +251,7 @@ class TransferService:
             if needed > 0:
                 part.header_probe.extend(chunk[:needed])
             if len(part.header_probe) >= 16:
+                self._finalize_part_classification(part)
                 validate_file_header(bytes(part.header_probe), part.extension)
                 part.header_validated = True
 
@@ -201,6 +268,7 @@ class TransferService:
         self._emit_progress(part, device_name=device_name, total_hint=total_hint)
 
     def _close_staged_part(self, part: _ActivePartState) -> None:
+        self._finalize_part_classification(part)
         if not part.header_validated and part.header_probe:
             validate_file_header(bytes(part.header_probe), part.extension)
             part.header_validated = True
@@ -271,6 +339,7 @@ class TransferService:
             compression_ratio=ratio,
             mime_type=final_mime,
             extension=final_ext,
+            category=part.category,
         )
         self.events.publish(
             "file_completed",
@@ -401,12 +470,28 @@ class TransferService:
                 field_name = disp_params.get(b"name", b"").decode("utf-8", errors="replace")
                 current_part.field_name = field_name
 
-                if b"filename" in disp_params:
-                    raw_fn = disp_params[b"filename"].decode("utf-8", errors="replace")
-                    sanitized = sanitize_filename(raw_fn)
-                    category, ext = classify_extension(sanitized)
-                    ctype_part = current_headers.get(b"content-type", b"application/octet-stream")
-                    mime = ctype_part.decode("latin-1", errors="replace").split(";")[0].strip()
+                ctype_part = current_headers.get(b"content-type", b"").decode("latin-1", errors="replace")
+                mime = ctype_part.split(";")[0].strip().lower()
+                raw_fn = _extract_disposition_filename(disp_params, disp_raw)
+                has_filename_param = (
+                    (b"filename" in disp_params)
+                    or (b"filename*" in disp_params)
+                    or bool(raw_fn)
+                )
+                looks_like_file_field = field_name.strip().lower() in _FILE_FIELD_NAMES
+                looks_like_binary_part = mime.startswith(_BINARY_MIME_PREFIXES) or mime in _BINARY_MIME_EXACT
+
+                if has_filename_param or looks_like_file_field or looks_like_binary_part:
+                    probe_name = sanitize_filename(raw_fn)
+                    raw_ext = Path(probe_name).suffix.lower()
+                    if raw_ext in BLOCKED_EXTENSIONS:
+                        raise FileValidationError(
+                            "BLOCKED_FILE_TYPE",
+                            f"File type '{raw_ext}' is blocked for security reasons.",
+                            status_code=415,
+                        )
+                    sanitized, category, ext = resolve_upload_file_meta(raw_fn, mime, b"")
+                    needs_sniff = (not raw_ext) and (mime not in MIME_TO_EXTENSION)
 
                     current_part.is_file = True
                     current_part.file_id = str(uuid.uuid4())
@@ -415,6 +500,7 @@ class TransferService:
                     current_part.category = category
                     current_part.extension = ext
                     current_part.mime_type = mime or "application/octet-stream"
+                    current_part.needs_header_classification = needs_sniff
                     total_files += 1
                     self._open_part_file(
                         current_part,
@@ -651,24 +737,40 @@ class TransferService:
         request: Request,
         device: dict[str, Any],
         client_ip: str,
+        require_filename_header: bool = False,
     ) -> dict[str, Any]:
         """Stream raw HTTP request body directly to disk (ideal for Shortcuts Request Body: File)."""
         raw_filename_hdr = request.headers.get("x-filename", "").strip()
         if not raw_filename_hdr:
+            disp_hdr = request.headers.get("content-disposition", "")
+            if disp_hdr:
+                disp_raw = disp_hdr.encode("latin-1", errors="replace")
+                _, disp_params = parse_options_header(disp_raw)
+                raw_filename_hdr = _extract_disposition_filename(disp_params, disp_raw).strip()
+        if not raw_filename_hdr:
+            raw_filename_hdr = request.query_params.get("filename", "").strip()
+
+        if require_filename_header and not raw_filename_hdr:
             raise TransferError(
                 "MISSING_FILENAME",
                 "Header 'X-Filename' is required for /api/v1/upload/raw.",
                 status_code=400,
             )
 
-        decoded_name = urllib.parse.unquote(raw_filename_hdr)
-        sanitized = sanitize_filename(decoded_name)
-        try:
-            category, ext = classify_extension(sanitized)
-        except FileValidationError as exc:
-            raise TransferError(exc.code, exc.message, status_code=exc.status_code) from exc
+        decoded_name = urllib.parse.unquote(raw_filename_hdr) if raw_filename_hdr else ""
+        mime = request.headers.get("content-type", "application/octet-stream").split(";")[0].strip().lower()
+        probe_name = sanitize_filename(decoded_name) if decoded_name else ""
+        raw_ext = Path(probe_name).suffix.lower() if probe_name else ""
+        if raw_ext in BLOCKED_EXTENSIONS:
+            raise TransferError(
+                "BLOCKED_FILE_TYPE",
+                f"File type '{raw_ext}' is blocked for security reasons.",
+                status_code=415,
+            )
 
-        mime = request.headers.get("content-type", "application/octet-stream").split(";")[0].strip()
+        sanitized, category, ext = resolve_upload_file_meta(decoded_name, mime, b"")
+        needs_sniff = (not raw_ext) and (mime not in MIME_TO_EXTENSION)
+
         source_hdr = request.headers.get("x-source", "shortcut").strip()[:32] or "shortcut"
         resolved_quality = self._resolve_request_quality_mode(request)
         content_length_hdr = request.headers.get("content-length")
@@ -689,11 +791,12 @@ class TransferService:
                 is_file=True,
                 field_name="raw",
                 file_id=str(uuid.uuid4()),
-                original_filename=decoded_name,
+                original_filename=decoded_name or sanitized,
                 sanitized_filename=sanitized,
                 category=category,
                 extension=ext,
                 mime_type=mime or "application/octet-stream",
+                needs_header_classification=needs_sniff,
             )
 
             try:

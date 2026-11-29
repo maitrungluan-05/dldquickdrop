@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.api.deps import AppContainer
+from app.core.i18n import normalize_language, tr, tr_status
 from app.security.validator import CATEGORY_EXTENSIONS
 from app.services.outbound_service import OutboundError
 from desktop.ui.formatters import format_bytes, format_speed
@@ -92,31 +93,31 @@ class SendToIphoneView(QWidget):
         top_lay.setContentsMargins(14, 14, 14, 14)
         top_lay.setSpacing(10)
 
-        title = QLabel("Send Files to iPhone")
-        title.setProperty("class", "cardTitle")
-        top_lay.addWidget(title)
+        self.top_title = QLabel()
+        self.top_title.setProperty("class", "cardTitle")
+        top_lay.addWidget(self.top_title)
 
         target_row = QHBoxLayout()
-        target_lbl = QLabel("Target iPhone:")
-        target_lbl.setProperty("class", "muted")
+        self.target_lbl = QLabel()
+        self.target_lbl.setProperty("class", "muted")
         self.device_combo = QComboBox()
-        refresh_dev_btn = QPushButton("Refresh Devices")
-        refresh_dev_btn.clicked.connect(self.refresh_devices)
-        target_row.addWidget(target_lbl)
+        self.refresh_dev_btn = QPushButton()
+        self.refresh_dev_btn.clicked.connect(self.refresh_devices)
+        target_row.addWidget(self.target_lbl)
         target_row.addWidget(self.device_combo, 1)
-        target_row.addWidget(refresh_dev_btn)
+        target_row.addWidget(self.refresh_dev_btn)
         top_lay.addLayout(target_row)
 
         q_row = QHBoxLayout()
-        q_lbl = QLabel("Image Quality:")
-        q_lbl.setProperty("class", "muted")
-        self.radio_original = QRadioButton("Original (Full Quality)")
-        self.radio_optimized = QRadioButton("Optimized HD (Zalo-style, Save 65–75% MB)")
+        self.q_lbl = QLabel()
+        self.q_lbl.setProperty("class", "muted")
+        self.radio_original = QRadioButton()
+        self.radio_optimized = QRadioButton()
         if self.container.config.default_quality_mode == "optimized":
             self.radio_optimized.setChecked(True)
         else:
             self.radio_original.setChecked(True)
-        q_row.addWidget(q_lbl)
+        q_row.addWidget(self.q_lbl)
         q_row.addWidget(self.radio_original)
         q_row.addWidget(self.radio_optimized)
         q_row.addStretch()
@@ -135,25 +136,25 @@ class SendToIphoneView(QWidget):
         dz_lay = QVBoxLayout(self.dropzone)
         dz_lay.setContentsMargins(16, 18, 16, 18)
         dz_lay.setSpacing(6)
-        dz_title = QLabel("Drag & Drop Photos, Videos, or Files Here")
-        dz_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        dz_title.setStyleSheet("font-size: 14px; font-weight: 700; border: none; background: transparent;")
-        dz_sub = QLabel("Supports multi-file selection · Videos & documents are never altered")
-        dz_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        dz_sub.setProperty("class", "muted")
-        dz_sub.setStyleSheet("border: none; background: transparent;")
-        dz_lay.addWidget(dz_title)
-        dz_lay.addWidget(dz_sub)
+        self.dz_title = QLabel()
+        self.dz_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.dz_title.setStyleSheet("font-size: 14px; font-weight: 700; border: none; background: transparent;")
+        self.dz_sub = QLabel()
+        self.dz_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.dz_sub.setProperty("class", "muted")
+        self.dz_sub.setStyleSheet("border: none; background: transparent;")
+        dz_lay.addWidget(self.dz_title)
+        dz_lay.addWidget(self.dz_sub)
         stage_lay.addWidget(self.dropzone)
 
         btn_row = QHBoxLayout()
-        self.select_btn = QPushButton("Select Files...")
+        self.select_btn = QPushButton()
         self.select_btn.clicked.connect(self._browse_files)
-        self.clear_btn = QPushButton("Clear Selection")
+        self.clear_btn = QPushButton()
         self.clear_btn.clicked.connect(self._clear_staged)
-        self.staged_summary_label = QLabel("No files selected")
+        self.staged_summary_label = QLabel()
         self.staged_summary_label.setProperty("class", "muted")
-        self.send_btn = QPushButton("Send to iPhone")
+        self.send_btn = QPushButton()
         self.send_btn.setProperty("class", "primaryBtn")
         self.send_btn.clicked.connect(self._start_send)
 
@@ -194,16 +195,16 @@ class SendToIphoneView(QWidget):
 
         ready_text_col = QVBoxLayout()
         ready_text_col.setSpacing(4)
-        self.ready_title_label = QLabel("Ready on iPhone")
+        self.ready_title_label = QLabel()
         self.ready_title_label.setStyleSheet("font-size: 14px; font-weight: 700; background: transparent;")
         self.ready_desc_label = QLabel("")
         self.ready_desc_label.setProperty("class", "muted")
         self.ready_desc_label.setWordWrap(True)
-        dismiss_btn = QPushButton("Hide")
-        dismiss_btn.clicked.connect(self.ready_card.hide)
+        self.dismiss_btn = QPushButton()
+        self.dismiss_btn.clicked.connect(self.ready_card.hide)
         ready_text_col.addWidget(self.ready_title_label)
         ready_text_col.addWidget(self.ready_desc_label)
-        ready_text_col.addWidget(dismiss_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        ready_text_col.addWidget(self.dismiss_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
         ready_lay.addWidget(self.ready_qr_label)
         ready_lay.addLayout(ready_text_col, 1)
@@ -218,13 +219,13 @@ class SendToIphoneView(QWidget):
         hist_lay.setSpacing(8)
 
         hist_hdr = QHBoxLayout()
-        hist_title = QLabel("Outgoing Transfers (Windows → iPhone)")
-        hist_title.setProperty("class", "cardTitle")
-        refresh_hist_btn = QPushButton("Refresh")
-        refresh_hist_btn.clicked.connect(self.refresh_transfers)
-        hist_hdr.addWidget(hist_title)
+        self.hist_title = QLabel()
+        self.hist_title.setProperty("class", "cardTitle")
+        self.refresh_hist_btn = QPushButton()
+        self.refresh_hist_btn.clicked.connect(self.refresh_transfers)
+        hist_hdr.addWidget(self.hist_title)
         hist_hdr.addStretch()
-        hist_hdr.addWidget(refresh_hist_btn)
+        hist_hdr.addWidget(self.refresh_hist_btn)
         hist_lay.addLayout(hist_hdr)
 
         self.progress_container = QVBoxLayout()
@@ -232,9 +233,6 @@ class SendToIphoneView(QWidget):
         hist_lay.addLayout(self.progress_container)
 
         self.outbound_table = QTableWidget(0, 6)
-        self.outbound_table.setHorizontalHeaderLabels(
-            ["Destination", "Files", "Quality", "Size (Orig → Sent)", "Status", "Action"]
-        )
         self.outbound_table.verticalHeader().setVisible(False)
         self.outbound_table.verticalHeader().setDefaultSectionSize(40)
         self.outbound_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -250,7 +248,51 @@ class SendToIphoneView(QWidget):
         scroll.setWidget(body)
         outer.addWidget(scroll)
 
+        self.retranslate_ui(self.container.config.language)
+
+    def _lang(self) -> str:
+        return normalize_language(self.container.config.language)
+
+    def retranslate_ui(self, lang: str) -> None:
+        code = normalize_language(lang)
+        self.top_title.setText(tr(code, "send.top.title"))
+        self.target_lbl.setText(tr(code, "send.top.device"))
+        self.refresh_dev_btn.setText(tr(code, "send.top.refresh_dev"))
+        self.q_lbl.setText(tr(code, "send.top.quality"))
+        self.radio_original.setText(tr(code, "send.top.q_orig"))
+        self.radio_optimized.setText(tr(code, "send.top.q_opt"))
+        self.dz_title.setText(tr(code, "send.drop.title"))
+        self.dz_sub.setText(tr(code, "send.drop.sub"))
+        self.select_btn.setText(tr(code, "send.drop.btn_files"))
+        self.clear_btn.setText(tr(code, "send.drop.btn_clear"))
+        self.send_btn.setText(
+            tr(code, "send.drop.btn_preparing" if self._worker_busy else "send.drop.btn_send")
+        )
+        self.staged_table.setHorizontalHeaderLabels(
+            [
+                tr(code, "send.staged.col.file"),
+                tr(code, "send.staged.col.cat"),
+                tr(code, "send.staged.col.size"),
+                tr(code, "send.staged.col.remove"),
+            ]
+        )
+        self.ready_title_label.setText(tr(code, "send.ready.title_idle"))
+        self.ready_desc_label.setText(tr(code, "send.ready.desc"))
+        self.dismiss_btn.setText(tr(code, "common.hide"))
+        self.hist_title.setText(tr(code, "send.outbound.title"))
+        self.refresh_hist_btn.setText(tr(code, "common.refresh"))
+        self.outbound_table.setHorizontalHeaderLabels(
+            [
+                tr(code, "send.outbound.col.dest"),
+                tr(code, "send.outbound.col.files"),
+                tr(code, "send.outbound.col.quality"),
+                tr(code, "send.outbound.col.size"),
+                tr(code, "send.outbound.col.status"),
+                tr(code, "send.outbound.col.action"),
+            ]
+        )
         self.refresh_devices()
+        self._render_staged()
         self.refresh_transfers()
 
     def sync_default_quality(self) -> None:
@@ -268,7 +310,7 @@ class SendToIphoneView(QWidget):
             if int(d["is_revoked"]) == 0 and int(d["is_connected"]) == 1
         ]
         if not devices:
-            self.device_combo.addItem("No connected paired iPhone (pair via QR first)", "")
+            self.device_combo.addItem(tr(self._lang(), "send.top.no_devices"), "")
             self.send_btn.setEnabled(False)
             return
 
@@ -280,7 +322,7 @@ class SendToIphoneView(QWidget):
 
     def _browse_files(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Select Photos, Videos, or Files to Send to iPhone"
+            self, tr(self._lang(), "send.msg.dialog_files")
         )
         if files:
             self._add_paths(files)
@@ -303,6 +345,7 @@ class SendToIphoneView(QWidget):
         self._render_staged()
 
     def _render_staged(self) -> None:
+        lang = self._lang()
         self.staged_table.setRowCount(len(self._staged_paths))
         total_bytes = 0
         for row_idx, path_str in enumerate(self._staged_paths):
@@ -310,39 +353,51 @@ class SendToIphoneView(QWidget):
             size = p.stat().st_size if p.is_file() else 0
             total_bytes += size
             ext = p.suffix.lower()
-            cat = "Files"
+            cat_key = "cat.files"
+            is_photo = False
             if ext in CATEGORY_EXTENSIONS["photos"]:
-                cat = "Photo"
+                cat_key = "cat.photo"
+                is_photo = True
             elif ext in CATEGORY_EXTENSIONS["videos"]:
-                cat = "Video"
+                cat_key = "cat.video"
 
             name_item = QTableWidgetItem(p.name)
-            if cat == "Photo" and p.is_file():
+            if is_photo and p.is_file():
                 pix = QPixmap(str(p))
                 if not pix.isNull():
                     name_item.setIcon(QIcon(pix.scaled(40, 40, Qt.AspectRatioMode.KeepAspectRatio)))
             self.staged_table.setItem(row_idx, 0, name_item)
-            self.staged_table.setItem(row_idx, 1, QTableWidgetItem(cat))
+            self.staged_table.setItem(row_idx, 1, QTableWidgetItem(tr(lang, cat_key)))
             self.staged_table.setItem(row_idx, 2, QTableWidgetItem(format_bytes(size)))
 
-            rm_btn = QPushButton("Remove")
+            rm_btn = QPushButton(tr(lang, "common.remove"))
             rm_btn.clicked.connect(lambda _c=False, ps=path_str: self._remove_staged(ps))
             self.staged_table.setCellWidget(row_idx, 3, rm_btn)
 
         if not self._staged_paths:
-            self.staged_summary_label.setText("No files selected")
+            self.staged_summary_label.setText(tr(lang, "send.drop.summary_empty"))
         else:
             self.staged_summary_label.setText(
-                f"{len(self._staged_paths)} file(s) · {format_bytes(total_bytes)}"
+                tr(
+                    lang,
+                    "send.drop.summary_count",
+                    count=len(self._staged_paths),
+                    size=format_bytes(total_bytes),
+                )
             )
 
     def _start_send(self) -> None:
+        lang = self._lang()
         device_id = str(self.device_combo.currentData() or "")
         if not device_id:
-            QMessageBox.warning(self, "No Target Device", "Pair and connect an iPhone first.")
+            QMessageBox.warning(
+                self, tr(lang, "send.msg.no_device_title"), tr(lang, "send.msg.no_device_body")
+            )
             return
         if not self._staged_paths:
-            QMessageBox.warning(self, "No Files Selected", "Select or drop at least one file.")
+            QMessageBox.warning(
+                self, tr(lang, "send.msg.empty_title"), tr(lang, "send.msg.empty_body")
+            )
             return
 
         quality_mode = "optimized" if self.radio_optimized.isChecked() else "original"
@@ -350,16 +405,16 @@ class SendToIphoneView(QWidget):
 
         self._worker_busy = True
         self.send_btn.setEnabled(False)
-        self.send_btn.setText("Preparing...")
+        self.send_btn.setText(tr(lang, "send.drop.btn_preparing"))
 
         def _work() -> None:
             try:
-                tr = self.container.outbound_service.create_outbound_transfer(
+                tr_data = self.container.outbound_service.create_outbound_transfer(
                     device_id=device_id,
                     file_paths=paths_copy,
                     quality_mode=quality_mode,
                 )
-                self._worker_bridge.succeeded.emit(tr)
+                self._worker_bridge.succeeded.emit(tr_data)
             except OutboundError as exc:
                 self._worker_bridge.failed.emit(exc.message)
             except Exception as exc:
@@ -368,9 +423,10 @@ class SendToIphoneView(QWidget):
         threading.Thread(target=_work, daemon=True).start()
 
     def _on_create_succeeded(self, transfer: dict) -> None:
+        lang = self._lang()
         self._worker_busy = False
         self.send_btn.setEnabled(True)
-        self.send_btn.setText("Send to iPhone")
+        self.send_btn.setText(tr(lang, "send.drop.btn_send"))
         self._clear_staged()
         self.refresh_transfers()
 
@@ -388,28 +444,32 @@ class SendToIphoneView(QWidget):
             )
         )
         self.ready_title_label.setText(
-            f"Ready for {transfer['destination_device']} ({transfer['total_files']} file)"
+            tr(
+                lang,
+                "send.ready.title_tpl",
+                device=transfer["destination_device"],
+                count=transfer["total_files"],
+            )
         )
-        self.ready_desc_label.setText(
-            "1-Tap: Run your 'Receive from PC' Shortcut (saves straight to Photos), "
-            "tap 'Accept & Download' in Safari (auto-switches tab), or scan this QR with iPhone Camera."
-        )
+        self.ready_desc_label.setText(tr(lang, "send.ready.desc"))
         self.ready_card.show()
 
     def _on_create_failed(self, msg: str) -> None:
+        lang = self._lang()
         self._worker_busy = False
         self.send_btn.setEnabled(True)
-        self.send_btn.setText("Send to iPhone")
-        QMessageBox.critical(self, "Send Failed", msg)
+        self.send_btn.setText(tr(lang, "send.drop.btn_send"))
+        QMessageBox.critical(self, tr(lang, "send.msg.failed_title"), msg)
 
     def on_outbound_progress(self, data: dict) -> None:
+        lang = self._lang()
         file_id = data.get("file_id", "")
         if not file_id:
             return
         if file_id not in self._active_bars:
             bar = QProgressBar()
             bar.setRange(0, 100)
-            lbl = QLabel(f"Sending {data.get('filename', 'file')}...")
+            lbl = QLabel(tr(lang, "send.outbound.sending", name=data.get("filename", "file")))
             lbl.setProperty("class", "muted")
             self.progress_container.addWidget(lbl)
             self.progress_container.addWidget(bar)
@@ -422,7 +482,14 @@ class SendToIphoneView(QWidget):
         pct = min(100, int((sent / total) * 100))
         bar.setValue(pct)
         lbl.setText(
-            f"Sending {data.get('filename')}: {format_bytes(sent)} / {format_bytes(total)} · {format_speed(speed)}"
+            tr(
+                lang,
+                "send.outbound.progress",
+                name=data.get("filename"),
+                sent=format_bytes(sent),
+                total=format_bytes(total),
+                speed=format_speed(speed),
+            )
         )
 
     def on_outbound_finished(self, data: dict) -> None:
@@ -445,36 +512,41 @@ class SendToIphoneView(QWidget):
         self.refresh_transfers()
 
     def refresh_transfers(self) -> None:
+        lang = self._lang()
         transfers = self.container.outbound_service.list_all()
         self.outbound_table.setRowCount(len(transfers))
-        for row_idx, tr in enumerate(transfers):
-            files_list = tr.get("files") or []
+        for row_idx, t_rec in enumerate(transfers):
+            files_list = t_rec.get("files") or []
             names_preview = ", ".join(f["stored_filename"] for f in files_list[:2])
             if len(files_list) > 2:
-                names_preview += f" (+{len(files_list) - 2} more)"
+                names_preview += tr(lang, "send.outbound.more", n=len(files_list) - 2)
 
-            orig_b = int(tr.get("original_total_bytes") or 0)
-            final_b = int(tr.get("total_bytes") or 0)
-            if tr.get("quality_mode") == "optimized" and orig_b > final_b > 0:
+            orig_b = int(t_rec.get("original_total_bytes") or 0)
+            final_b = int(t_rec.get("total_bytes") or 0)
+            if t_rec.get("quality_mode") == "optimized" and orig_b > final_b > 0:
                 size_str = f"{format_bytes(orig_b)} → {format_bytes(final_b)}"
             else:
                 size_str = format_bytes(final_b)
 
-            self.outbound_table.setItem(row_idx, 0, QTableWidgetItem(tr.get("destination_device") or "iPhone"))
-            self.outbound_table.setItem(row_idx, 1, QTableWidgetItem(names_preview or "—"))
-            self.outbound_table.setItem(
-                row_idx,
-                2,
-                QTableWidgetItem("Optimized HD" if tr.get("quality_mode") == "optimized" else "Original"),
+            q_label = tr(
+                lang,
+                "qual.optimized" if t_rec.get("quality_mode") == "optimized" else "qual.original",
             )
+            self.outbound_table.setItem(
+                row_idx, 0, QTableWidgetItem(t_rec.get("destination_device") or "iPhone")
+            )
+            self.outbound_table.setItem(row_idx, 1, QTableWidgetItem(names_preview or "—"))
+            self.outbound_table.setItem(row_idx, 2, QTableWidgetItem(q_label))
             self.outbound_table.setItem(row_idx, 3, QTableWidgetItem(size_str))
-            self.outbound_table.setItem(row_idx, 4, QTableWidgetItem(tr["status"].capitalize()))
+            self.outbound_table.setItem(
+                row_idx, 4, QTableWidgetItem(tr_status(lang, t_rec["status"]))
+            )
 
-            if tr["status"] in ("pending", "accepted", "transferring"):
-                cancel_btn = QPushButton("Cancel")
+            if t_rec["status"] in ("pending", "accepted", "transferring"):
+                cancel_btn = QPushButton(tr(lang, "common.cancel"))
                 cancel_btn.setProperty("class", "dangerBtn")
                 cancel_btn.clicked.connect(
-                    lambda _c=False, tid=tr["id"]: self._cancel_transfer(tid)
+                    lambda _c=False, tid=t_rec["id"]: self._cancel_transfer(tid)
                 )
                 self.outbound_table.setCellWidget(row_idx, 5, cancel_btn)
             else:
@@ -485,5 +557,5 @@ class SendToIphoneView(QWidget):
         try:
             self.container.outbound_service.cancel_transfer(transfer_id)
         except OutboundError as exc:
-            QMessageBox.warning(self, "Cancel Transfer", exc.message)
+            QMessageBox.warning(self, tr(self._lang(), "send.msg.cancel_title"), exc.message)
         self.refresh_transfers()

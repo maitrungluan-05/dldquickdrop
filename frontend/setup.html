@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-i18n-title="setup.page_title">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -8,6 +8,10 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/static/assets/icon-192.png">
   <link rel="stylesheet" href="/static/css/styles.css">
+  <script>
+    const SHORTCUT_SEND_URL = "https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f";
+    const SHORTCUT_RECEIVE_URL = "https://www.icloud.com/shortcuts/ec8bb834639446908c85e6113285720d";
+  </script>
 </head>
 <body>
   <main class="app-shell">
@@ -16,116 +20,161 @@
         <img src="/static/assets/icon-192.png" alt="DLD QuickDrop">
         <div>
           <h1>DLD QuickDrop</h1>
-          <small>Pair Device &amp; Shortcut Setup</small>
+          <small data-i18n="setup.subtitle">Zero-Config 1-Tap Setup</small>
         </div>
       </div>
-      <a href="/" class="btn btn-sm">Web Uploader</a>
+      <div class="topbar-actions">
+        <button id="lang-toggle-btn" class="lang-btn" type="button">🇺🇸 EN</button>
+        <a href="/" class="btn btn-sm" data-i18n="setup.nav.uploader">Web Uploader</a>
+      </div>
     </header>
 
     <div id="alert-box" class="alert hidden"></div>
 
     <section id="claim-card" class="card">
-      <h2>Pair This iPhone</h2>
-      <p class="muted">Confirm your device name to complete one-time pairing with your Windows PC.</p>
+      <h2 data-i18n="setup.claim.title">Pair This iPhone</h2>
+      <p class="muted" data-i18n="setup.claim.desc">Confirm your iPhone name to finish pairing with your Windows PC.</p>
       <div class="input-group">
-        <label for="pairing-code-input">Pairing Code</label>
-        <input id="pairing-code-input" type="text" autocomplete="off" placeholder="Paste or scan pairing code">
+        <label for="pairing-code-input" data-i18n="setup.claim.code_label">Pairing Code</label>
+        <input id="pairing-code-input" type="text" autocomplete="off" data-i18n-placeholder="setup.claim.code_ph" placeholder="Enter or scan QR code from PC">
       </div>
       <div class="input-group">
-        <label for="device-name-input">Device Name</label>
-        <input id="device-name-input" type="text" value="iPhone" maxlength="64" placeholder="e.g. Tuan's iPhone">
+        <label for="device-name-input" data-i18n="setup.claim.name_label">Device Name</label>
+        <input id="device-name-input" type="text" value="iPhone" maxlength="64" data-i18n-placeholder="setup.claim.name_ph" placeholder="e.g., My iPhone">
       </div>
-      <button id="claim-btn" class="btn btn-primary btn-block" type="button">Complete Pairing</button>
+      <button id="claim-btn" class="btn btn-primary btn-block" type="button" data-i18n="setup.claim.btn">Complete Pairing</button>
     </section>
 
     <section id="paired-card" class="card hidden">
-      <h2>Device Paired Successfully</h2>
-      <p id="mdns-badge" class="muted">Zero-Config .local enabled — your Shortcut keeps working even if your PC IP changes.</p>
+      <h2 data-i18n="setup.paired.title">✅ Connected Successfully!</h2>
+      <p id="mdns-badge" class="muted" data-i18n="setup.paired.mdns_fallback">Zero-Config .local enabled.</p>
 
-      <div class="input-group">
-        <label>1. Upload Endpoint (Primary Zero-Config .local)</label>
-        <div class="copy-box">
-          <code id="upload-url-code"></code>
-          <button class="btn btn-sm copy-btn" data-target="upload-url-code" type="button">Copy</button>
+      <div class="step-box">
+        <div class="step-header">
+          <span class="step-badge" data-i18n="setup.step1.badge">Step 1</span>
+          <strong data-i18n="setup.step1.title">Install Both Apple Shortcuts (First-Time Only)</strong>
+        </div>
+        <p class="muted step-desc" data-i18n="setup.step1.desc">Tap the 2 buttons below to add the official Shortcuts from iCloud to your Apple Shortcuts app:</p>
+        <div class="shortcut-install-grid">
+          <a
+            id="install-send-shortcut-btn"
+            href="https://www.icloud.com/shortcuts/725a987f70404d0c88237c4c6081879f"
+            target="_blank"
+            rel="noopener"
+            class="btn btn-block"
+            data-i18n="setup.step1.send_btn"
+          >📲 1. Install "DLD QuickDrop" (iPhone → PC)</a>
+          <a
+            id="install-receive-shortcut-btn"
+            href="https://www.icloud.com/shortcuts/ec8bb834639446908c85e6113285720d"
+            target="_blank"
+            rel="noopener"
+            class="btn btn-block"
+            data-i18n="setup.step1.receive_btn"
+          >📲 2. Install "Nhận DLD QuickDrop" (PC → iPhone)</a>
         </div>
       </div>
 
-      <div id="fallback-url-group" class="input-group hidden">
-        <label>Fallback LAN IP Endpoint (if router blocks .local)</label>
-        <div class="copy-box">
-          <code id="fallback-upload-url-code"></code>
-          <button class="btn btn-sm copy-btn" data-target="fallback-upload-url-code" type="button">Copy</button>
+      <div class="step-box step-box-highlight">
+        <div class="step-header">
+          <span class="step-badge" data-i18n="setup.step2.badge">Step 2</span>
+          <strong data-i18n="setup.step2.title">Auto-Save Connection to iPhone (1-Tap)</strong>
+        </div>
+        <p class="muted step-desc" data-i18n-html="setup.step2.desc">Tap below so the Shortcut fetches <code>config.json</code> directly from your PC and saves it to <code>iCloud Drive/Shortcuts/DLDQuickDrop/config.json</code>:</p>
+        <a
+          id="auto-save-shortcut-btn"
+          href="shortcuts://run-shortcut?name=Nh%E1%BA%ADn%20DLD%20QuickDrop"
+          class="btn btn-primary btn-block btn-hero"
+          data-i18n="setup.step2.auto_btn"
+        >⚡ Auto-Save Connection to iPhone</a>
+        <div class="fallback-bar">
+          <a
+            id="download-config-json-btn"
+            href="/api/v1/pair/config.json"
+            download="config.json"
+            class="btn btn-sm"
+            data-i18n="setup.step2.download_btn"
+          >📥 Download config.json manually</a>
+          <button id="copy-token-fallback-btn" class="btn btn-sm" type="button" data-i18n="setup.step2.copy_token_btn">Copy Token</button>
         </div>
       </div>
 
-      <div class="input-group">
-        <label>2. Device Authorization Header Value</label>
-        <div class="copy-box">
-          <code id="auth-header-code" data-secret=""></code>
-          <button id="toggle-secret-btn" class="btn btn-sm" type="button">Show</button>
-          <button class="btn btn-sm copy-btn" data-target="auth-header-code" data-secret-copy="true" type="button">Copy</button>
+      <div class="step-box">
+        <div class="step-header">
+          <span class="step-badge" data-i18n="setup.step3.badge">Step 3</span>
+          <strong data-i18n="setup.step3.title">Start Sending &amp; Receiving Immediately</strong>
         </div>
-      </div>
-
-      <div class="input-group">
-        <label>3. Receive from PC Shortcut URL (1-Tap Receive → Photos)</label>
-        <div class="copy-box">
-          <code id="pull-url-code"></code>
-          <button class="btn btn-sm copy-btn" data-target="pull-url-code" type="button">Copy</button>
-        </div>
-      </div>
-
-      <div class="input-group">
-        <label>4. Raw Stream URL (Optional for large 4K Videos)</label>
-        <div class="copy-box">
-          <code id="raw-url-code"></code>
-          <button class="btn btn-sm copy-btn" data-target="raw-url-code" type="button">Copy</button>
-        </div>
+        <ul class="steps-list compact-list">
+          <li data-i18n-html="setup.step3.item1">Select photos, videos, or documents on iPhone → tap <strong>Share</strong> → choose <strong>DLD QuickDrop</strong> to send to PC.</li>
+          <li data-i18n-html="setup.step3.item2">Or run <strong>Nhận DLD QuickDrop</strong> to save files sent from PC straight into your Photos library.</li>
+        </ul>
       </div>
 
       <div id="push-topic-group" class="input-group hidden">
-        <label>5. ntfy Push Notification Topic Name (iPhone Alerts)</label>
+        <label data-i18n="setup.push.label">🔔 ntfy Push Notification Topic Name (Alerts when PC sends files)</label>
         <div class="copy-box">
           <code id="push-topic-code"></code>
-          <button class="btn btn-sm copy-btn" data-target="push-topic-code" type="button">Copy</button>
+          <button class="btn btn-sm copy-btn" data-target="push-topic-code" type="button" data-i18n="common.copy">Copy</button>
         </div>
       </div>
 
-      <div class="row-actions" style="margin-bottom: 14px;">
-        <button id="copy-template-btn" class="btn btn-sm" type="button">Copy Pre-Configured Shortcut JSON</button>
-      </div>
+      <details class="advanced-details">
+        <summary data-i18n="setup.adv.summary">Technical Details &amp; Manual Copy (Fallback)</summary>
+        <div class="advanced-body">
+          <div class="input-group">
+            <label data-i18n="setup.adv.upload">1. Upload Endpoint (Primary Zero-Config .local)</label>
+            <div class="copy-box">
+              <code id="upload-url-code"></code>
+              <button class="btn btn-sm copy-btn" data-target="upload-url-code" type="button" data-i18n="common.copy">Copy</button>
+            </div>
+          </div>
 
-      <h2>iOS Shortcut Setup (One-Time)</h2>
-      <ol class="steps-list">
-        <li>Open the <strong>Shortcuts</strong> app on your iPhone and tap <strong>+</strong>.</li>
-        <li>Name it <strong>DLD QuickDrop</strong>. Tap the info icon (<em>i</em>) at bottom → enable <strong>Show in Share Sheet</strong>.</li>
-        <li>Set input types to <strong>Images, Media, Files</strong> (or <em>Any</em>).</li>
-        <li>Add action <strong>Repeat with Each</strong> (input: <em>Shortcut Input</em>).</li>
-        <li>Inside the loop, add <strong>Get Contents of URL</strong>:
-          <ul>
-            <li>URL: paste the <strong>Upload Endpoint</strong> above.</li>
-            <li>Method: <strong>POST</strong></li>
-            <li>Headers: Key <code>Authorization</code>, Value: paste the <strong>Authorization Header Value</strong> (<code>Bearer dld_...</code>).</li>
-            <li>Request Body: <strong>Form</strong> → Add Field Type <strong>File</strong>, Key <code>file</code>, Value <em>Repeat Item</em>.</li>
-          </ul>
-        </li>
-        <li>After <em>End Repeat</em>, add <strong>Show Notification</strong> (e.g. "Sent to Windows PC").</li>
-      </ol>
+          <div id="fallback-url-group" class="input-group hidden">
+            <label data-i18n="setup.adv.fallback">Fallback LAN IP Endpoint (if router blocks .local)</label>
+            <div class="copy-box">
+              <code id="fallback-upload-url-code"></code>
+              <button class="btn btn-sm copy-btn" data-target="fallback-upload-url-code" type="button" data-i18n="common.copy">Copy</button>
+            </div>
+          </div>
 
-      <h2>Instant Push Alerts (ntfy + iOS Automation)</h2>
-      <ol class="steps-list">
-        <li>On Windows Dashboard → <strong>Settings</strong>, enable <strong>Notify iPhone when sending files</strong> and click <strong>Generate Random Topic</strong>.</li>
-        <li>Install the free <strong>ntfy</strong> app from the App Store, tap <strong>+</strong>, and subscribe to your private Topic Name shown above.</li>
-        <li>Create your <strong>Receive from PC</strong> Shortcut (<code>POST</code> to Pull URL with <code>Authorization</code> header → loop <code>files</code> → <code>GET download_url</code> → <strong>Save to Photo Album</strong>).</li>
-        <li>Pin the Shortcut to your <strong>Lock Screen / Back Tap / iOS Automation</strong> so whenever a high-priority <em>DLD QuickDrop</em> alert pops up, one tap saves all files straight to Photos.</li>
-      </ol>
+          <div class="input-group">
+            <label data-i18n="setup.adv.auth">2. Device Authorization Header Value</label>
+            <div class="copy-box">
+              <code id="auth-header-code" data-secret=""></code>
+              <button id="toggle-secret-btn" class="btn btn-sm" type="button" data-i18n="common.show">Show</button>
+              <button class="btn btn-sm copy-btn" data-target="auth-header-code" data-secret-copy="true" type="button" data-i18n="common.copy">Copy</button>
+            </div>
+          </div>
 
-      <div class="row-actions">
-        <a href="/" class="btn btn-primary btn-block">Open Web Uploader Now</a>
+          <div class="input-group">
+            <label data-i18n="setup.adv.pull">3. Receive from PC Shortcut URL</label>
+            <div class="copy-box">
+              <code id="pull-url-code"></code>
+              <button class="btn btn-sm copy-btn" data-target="pull-url-code" type="button" data-i18n="common.copy">Copy</button>
+            </div>
+          </div>
+
+          <div class="input-group">
+            <label data-i18n="setup.adv.raw">4. Raw Stream URL (Optional for large 4K videos)</label>
+            <div class="copy-box">
+              <code id="raw-url-code"></code>
+              <button class="btn btn-sm copy-btn" data-target="raw-url-code" type="button" data-i18n="common.copy">Copy</button>
+            </div>
+          </div>
+
+          <div class="row-actions">
+            <button id="copy-template-btn" class="btn btn-sm" type="button" data-i18n="setup.adv.copy_json">Copy Pre-Configured Shortcut JSON</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="row-actions" style="margin-top: 14px;">
+        <a href="/" class="btn btn-block" data-i18n="setup.open_uploader">Open Web Uploader Now</a>
       </div>
     </section>
   </main>
 
+  <script src="/static/js/i18n.js"></script>
   <script src="/static/js/api.js"></script>
   <script src="/static/js/setup.js"></script>
 </body>

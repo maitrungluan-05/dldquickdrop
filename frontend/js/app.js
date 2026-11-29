@@ -9,6 +9,7 @@
     uploadFileWithProgress,
     downloadFileWithProgress
   } = window.QuickDropAPI;
+  const { t, onChange } = window.QuickDropI18n;
 
   const pcSubtitle = document.getElementById("pc-subtitle");
   const connDot = document.getElementById("conn-dot");
@@ -68,12 +69,18 @@
   const previewObjectUrls = new Map(); // file_id -> objectURL
   let deviceWs = null;
   let pollTimer = null;
+  let lastStatusState = null;
+  let lastVerifiedInfo = null;
+  let lastAlertKey = null;
+  let lastAlertType = null;
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
   function showAlert(type, msg) {
+    lastAlertKey = null;
+    lastAlertType = type;
     if (!msg) {
       globalAlert.classList.add("hidden");
       return;
@@ -83,10 +90,28 @@
     globalAlert.classList.remove("hidden");
   }
 
-  function setStatus(online, label, subtitle) {
+  function showAlertKey(type, key) {
+    showAlert(type, t(key));
+    lastAlertKey = key;
+  }
+
+  function setStatus(online, labelKey, subKey, subVars) {
+    lastStatusState = { online, labelKey, subKey, subVars };
     connDot.className = `dot ${online ? "online" : "offline"}`;
-    connLabel.textContent = label;
-    if (subtitle) pcSubtitle.textContent = subtitle;
+    connLabel.textContent = t(labelKey);
+    if (subKey) pcSubtitle.textContent = t(subKey, subVars);
+  }
+
+  function renderDeviceBadge() {
+    if (!lastVerifiedInfo) return;
+    const maxText =
+      Number(lastVerifiedInfo.max_file_size_mb) === 0
+        ? t("web.send.badge_unlimited")
+        : t("web.send.badge_mb", { mb: lastVerifiedInfo.max_file_size_mb });
+    deviceBadge.textContent = t("web.send.badge", {
+      device: lastVerifiedInfo.device_name,
+      max: maxText
+    });
   }
 
   function setQualityMode(mode) {
@@ -117,7 +142,8 @@
   async function verifySession() {
     currentAuth = loadAuth();
     if (!currentAuth || !currentAuth.device_token) {
-      setStatus(false, "Unpaired", "Scan QR code on Windows PC");
+      lastVerifiedInfo = null;
+      setStatus(false, "web.status.unpaired", "web.subtitle.unpaired");
       pairNeededCard.classList.remove("hidden");
       modeTabs.classList.add("hidden");
       uploaderCard.classList.add("hidden");
@@ -130,8 +156,9 @@
       const info = await apiJson("/api/v1/auth/verify", {
         headers: { Authorization: `Bearer ${currentAuth.device_token}` }
       });
-      setStatus(true, "Connected", `PC: ${info.server_name}`);
-      deviceBadge.textContent = `Paired as ${info.device_name} · Max ${info.max_file_size_mb} MB/file`;
+      lastVerifiedInfo = info;
+      setStatus(true, "web.status.connected", "web.subtitle.pc", { server_name: info.server_name });
+      renderDeviceBadge();
       if (info.default_quality_mode) {
         setQualityMode(info.default_quality_mode);
       }
@@ -144,7 +171,12 @@
     } catch (err) {
       stopRealtimeSync();
       if (err.status === 401 || err.status === 403) {
-        setStatus(false, err.code === "DEVICE_DISCONNECTED" ? "Paused" : "Revoked", "Re-pairing required");
+        lastVerifiedInfo = null;
+        setStatus(
+          false,
+          err.code === "DEVICE_DISCONNECTED" ? "web.status.paused" : "web.status.revoked",
+          "web.subtitle.re_pair"
+        );
         if (err.status === 401) {
           clearAuth();
           currentAuth = null;
@@ -155,8 +187,8 @@
         receiveCard.classList.add("hidden");
         showAlert("error", err.message);
       } else {
-        setStatus(false, "Offline", "Windows Receiver unreachable");
-        showAlert("error", "Cannot reach Windows Receiver. Make sure PC and iPhone share the same Wi-Fi.");
+        setStatus(false, "web.status.offline", "web.subtitle.unreachable");
+        showAlertKey("error", "web.err.unreachable");
       }
     }
   }
@@ -177,7 +209,7 @@
               } else {
                 fetchOutboundTransfers();
               }
-              showAlert("info", "New file(s) sent from Windows PC — tap Accept & Download.");
+              showAlertKey("info", "web.alert.new_outbound");
             } else if (msg && msg.type && msg.type.startsWith("outbound_")) {
               fetchOutboundTransfers();
             } else if (msg && (msg.type === "device_revoked" || msg.type === "device_disconnected")) {
@@ -213,7 +245,7 @@
   manualPairBtn.addEventListener("click", async () => {
     const code = manualCodeInput.value.trim();
     if (!code) {
-      showAlert("error", "Please enter a pairing code.");
+      showAlertKey("error", "web.pair.err_no_code");
       return;
     }
     manualPairBtn.disabled = true;
@@ -278,7 +310,10 @@
       return;
     }
     const totalBytes = stagedFiles.reduce((acc, s) => acc + s.file.size, 0);
-    selectionText.textContent = `${stagedFiles.length} item(s) · ${formatBytes(totalBytes)}`;
+    selectionText.textContent = t("web.sel.summary", {
+      count: stagedFiles.length,
+      size: formatBytes(totalBytes)
+    });
     selectionSummary.classList.remove("hidden");
 
     stagedFiles.forEach((item) => {
@@ -372,7 +407,7 @@
         const cancelBtn = document.createElement("button");
         cancelBtn.className = "btn btn-sm btn-danger";
         cancelBtn.type = "button";
-        cancelBtn.textContent = "Cancel";
+        cancelBtn.textContent = t("common.cancel");
         cancelBtn.addEventListener("click", () => item.xhr && item.xhr.abort());
         row.appendChild(cancelBtn);
       }
@@ -390,14 +425,35 @@
       detail.className = "muted";
       detail.style.fontSize = "12px";
       if (item.status === "queued") {
-        detail.textContent = `Queued · ${formatBytes(item.file.size)}`;
+        detail.textContent = t("web.queue.queued", { size: formatBytes(item.file.size) });
       } else if (item.status === "uploading") {
         const spd = item.speedBps > 0 ? ` · ${formatSpeed(item.speedBps)}` : "";
-        detail.textContent = `Uploading ${item.progress}%${spd} · ${formatBytes(item.file.size)}`;
+        detail.textContent = t("web.queue.uploading", {
+          pct: item.progress,
+          speed: spd,
+          size: formatBytes(item.file.size)
+        });
       } else if (item.status === "completed") {
-        detail.textContent = item.summaryText || `Saved (${item.storedAs || item.file.name})`;
+        if (item.savedFirst) {
+          const first = item.savedFirst;
+          if (first.compression_ratio && first.compression_ratio > 0) {
+            detail.textContent = t("web.queue.saved_opt", {
+              storedAs: item.storedAs,
+              orig: formatBytes(first.original_size_bytes),
+              final: formatBytes(first.size_bytes),
+              pct: Math.round(first.compression_ratio * 100)
+            });
+          } else {
+            detail.textContent = t("web.queue.saved_orig", {
+              storedAs: item.storedAs,
+              size: formatBytes(first.size_bytes)
+            });
+          }
+        } else {
+          detail.textContent = t("web.queue.saved_fallback", { name: item.storedAs || item.file.name });
+        }
       } else {
-        detail.textContent = `Failed: ${item.error || "Unknown error"}`;
+        detail.textContent = t("web.queue.failed", { err: item.error || t("web.queue.unknown_err") });
         detail.style.color = "#FCA5A5";
       }
       box.appendChild(detail);
@@ -433,12 +489,7 @@
           const first = res && res.files && res.files[0];
           if (first) {
             next.storedAs = `${first.category}/${first.stored_filename}`;
-            if (first.compression_ratio && first.compression_ratio > 0) {
-              const pct = Math.round(first.compression_ratio * 100);
-              next.summaryText = `Saved (${next.storedAs}) · ${formatBytes(first.original_size_bytes)} → ${formatBytes(first.size_bytes)} (-${pct}%)`;
-            } else {
-              next.summaryText = `Saved (${next.storedAs}) · ${formatBytes(first.size_bytes)}`;
-            }
+            next.savedFirst = first;
           }
         })
         .catch((err) => {
@@ -595,16 +646,26 @@
       const left = document.createElement("div");
       const title = document.createElement("div");
       title.style.fontWeight = "700";
-      title.textContent = `From ${tr.source_device || "Windows PC"} · ${tr.total_files} file(s)`;
+      title.textContent = t("web.receive.card_title", {
+        source: tr.source_device || "Windows PC",
+        count: tr.total_files
+      });
 
       const sub = document.createElement("div");
       sub.className = "muted";
       sub.style.fontSize = "12px";
       const savedBytes = Math.max(0, (tr.original_total_bytes || 0) - (tr.total_bytes || 0));
       if (tr.quality_mode === "optimized" && savedBytes > 0) {
-        sub.textContent = `Optimized HD · ${formatBytes(tr.original_total_bytes)} → ${formatBytes(tr.total_bytes)} (Saved ${formatBytes(savedBytes)})`;
+        sub.textContent = t("web.receive.sub_opt_saved", {
+          orig: formatBytes(tr.original_total_bytes),
+          final: formatBytes(tr.total_bytes),
+          saved: formatBytes(savedBytes)
+        });
       } else {
-        sub.textContent = `${tr.quality_mode === "optimized" ? "Optimized HD" : "Original"} · ${formatBytes(tr.total_bytes)}`;
+        sub.textContent = t("web.receive.sub_mode", {
+          mode: tr.quality_mode === "optimized" ? t("web.quality.opt_title") : t("web.quality.orig_title"),
+          size: formatBytes(tr.total_bytes)
+        });
       }
       left.appendChild(title);
       left.appendChild(sub);
@@ -650,14 +711,17 @@
           sizeText = `${formatBytes(f.original_size_bytes)} → ${formatBytes(f.size_bytes)}`;
         }
         if (dlState && dlState.status === "downloading") {
-          fmeta.textContent = `${sizeText} · Downloading ${dlState.progress}%`;
+          fmeta.textContent = t("web.receive.downloading", { size: sizeText, pct: dlState.progress });
         } else if (dlState && dlState.status === "failed") {
-          fmeta.textContent = `Error: ${dlState.error}`;
+          fmeta.textContent = t("web.receive.error", { err: dlState.error });
           fmeta.style.color = "#FCA5A5";
         } else if (dlState && dlState.status === "downloaded") {
-          fmeta.textContent = `${sizeText} · Downloaded`;
+          fmeta.textContent = t("web.receive.downloaded", { size: sizeText });
         } else {
-          fmeta.textContent = `${f.category.toUpperCase()} · ${sizeText}`;
+          fmeta.textContent = t("web.receive.cat_size", {
+            cat: f.category.toUpperCase(),
+            size: sizeText
+          });
         }
 
         info.appendChild(fname);
@@ -668,7 +732,7 @@
           const dlBtn = document.createElement("button");
           dlBtn.className = "btn btn-sm btn-primary";
           dlBtn.type = "button";
-          dlBtn.textContent = dlState && dlState.status === "downloaded" ? "Re-save" : "Download";
+          dlBtn.textContent = t(dlState && dlState.status === "downloaded" ? "web.receive.resave" : "web.receive.download");
           dlBtn.disabled = !!(dlState && dlState.status === "downloading");
           dlBtn.addEventListener("click", () => downloadSingleFile(tr.id, f));
           row.appendChild(dlBtn);
@@ -677,7 +741,7 @@
             const shareBtn = document.createElement("button");
             shareBtn.className = "btn btn-sm btn-primary";
             shareBtn.type = "button";
-            shareBtn.textContent = "Save to Photos";
+            shareBtn.textContent = t("web.receive.save_photos");
             shareBtn.addEventListener("click", () => {
               navigator.share({ files: [dlState.fileObj], title: f.stored_filename }).catch(() => {});
             });
@@ -697,10 +761,13 @@
         acceptBtn.className = "btn btn-primary btn-sm";
         acceptBtn.type = "button";
         const fileList = tr.files || [];
-        acceptBtn.textContent = fileList.length > 1 ? `Accept & Download All (${fileList.length})` : "Accept & Download";
+        acceptBtn.textContent =
+          fileList.length > 1
+            ? t("web.receive.accept_all", { count: fileList.length })
+            : t("web.receive.accept_one");
         acceptBtn.addEventListener("click", async () => {
           acceptBtn.disabled = true;
-          acceptBtn.textContent = "Downloading...";
+          acceptBtn.textContent = t("web.receive.downloading_btn");
           try {
             const res = await apiJson(`/api/v1/outbound/transfers/${tr.id}/accept`, {
               method: "POST",
@@ -717,14 +784,17 @@
           } catch (err) {
             showAlert("error", err.message);
             acceptBtn.disabled = false;
-            acceptBtn.textContent = fileList.length > 1 ? `Accept & Download All (${fileList.length})` : "Accept & Download";
+            acceptBtn.textContent =
+              fileList.length > 1
+                ? t("web.receive.accept_all", { count: fileList.length })
+                : t("web.receive.accept_one");
           }
         });
 
         const declineBtn = document.createElement("button");
         declineBtn.className = "btn btn-danger btn-sm";
         declineBtn.type = "button";
-        declineBtn.textContent = "Decline";
+        declineBtn.textContent = t("web.receive.decline");
         declineBtn.addEventListener("click", async () => {
           declineBtn.disabled = true;
           try {
@@ -747,7 +817,7 @@
         const dlAllBtn = document.createElement("button");
         dlAllBtn.className = "btn btn-primary btn-sm";
         dlAllBtn.type = "button";
-        dlAllBtn.textContent = "Download All Files";
+        dlAllBtn.textContent = t("web.receive.download_all");
         dlAllBtn.addEventListener("click", async () => {
           dlAllBtn.disabled = true;
           for (const f of tr.files || []) {
@@ -762,6 +832,26 @@
       receiveList.appendChild(box);
     });
   }
+
+  onChange(() => {
+    if (lastStatusState) {
+      setStatus(
+        lastStatusState.online,
+        lastStatusState.labelKey,
+        lastStatusState.subKey,
+        lastStatusState.subVars
+      );
+    }
+    renderDeviceBadge();
+    renderStaged();
+    renderQueue();
+    if (activeTab === "receive") {
+      renderReceiveList();
+    }
+    if (lastAlertKey && lastAlertType) {
+      showAlertKey(lastAlertType, lastAlertKey);
+    }
+  });
 
   verifySession();
 })();

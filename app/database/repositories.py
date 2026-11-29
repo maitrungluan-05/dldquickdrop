@@ -372,60 +372,40 @@ class QuickDropRepository:
         compression_ratio: float = 0.0,
         mime_type: str | None = None,
         extension: str | None = None,
+        category: str | None = None,
     ) -> dict[str, Any]:
         now = _utc_now()
         orig_bytes = size_bytes if original_size_bytes is None else original_size_bytes
         with self.db.transaction() as conn:
-            if mime_type is not None and extension is not None:
-                conn.execute(
-                    """
-                    UPDATE transfer_files
-                    SET stored_filename = ?, storage_path = ?, original_size_bytes = ?,
-                        size_bytes = ?, quality_mode = ?, compression_ratio = ?,
-                        mime_type = ?, extension = ?, sha256 = ?, transfer_speed_bps = ?,
-                        status = 'completed', received_at = ?, completed_at = ?
-                    WHERE id = ?;
-                    """,
-                    (
-                        stored_filename,
-                        storage_path,
-                        orig_bytes,
-                        size_bytes,
-                        quality_mode,
-                        compression_ratio,
-                        mime_type,
-                        extension,
-                        sha256,
-                        transfer_speed_bps,
-                        now,
-                        now,
-                        file_id,
-                    ),
-                )
-            else:
-                conn.execute(
-                    """
-                    UPDATE transfer_files
-                    SET stored_filename = ?, storage_path = ?, original_size_bytes = ?,
-                        size_bytes = ?, quality_mode = ?, compression_ratio = ?,
-                        sha256 = ?, transfer_speed_bps = ?, status = 'completed',
-                        received_at = ?, completed_at = ?
-                    WHERE id = ?;
-                    """,
-                    (
-                        stored_filename,
-                        storage_path,
-                        orig_bytes,
-                        size_bytes,
-                        quality_mode,
-                        compression_ratio,
-                        sha256,
-                        transfer_speed_bps,
-                        now,
-                        now,
-                        file_id,
-                    ),
-                )
+            conn.execute(
+                """
+                UPDATE transfer_files
+                SET stored_filename = ?, storage_path = ?, original_size_bytes = ?,
+                    size_bytes = ?, quality_mode = ?, compression_ratio = ?,
+                    category = COALESCE(?, category),
+                    mime_type = COALESCE(?, mime_type),
+                    extension = COALESCE(?, extension),
+                    sha256 = ?, transfer_speed_bps = ?, status = 'completed',
+                    received_at = ?, completed_at = ?
+                WHERE id = ?;
+                """,
+                (
+                    stored_filename,
+                    storage_path,
+                    orig_bytes,
+                    size_bytes,
+                    quality_mode,
+                    compression_ratio,
+                    category,
+                    mime_type,
+                    extension,
+                    sha256,
+                    transfer_speed_bps,
+                    now,
+                    now,
+                    file_id,
+                ),
+            )
             row = conn.execute(
                 """
                 SELECT tf.*, d.name AS device_name,
